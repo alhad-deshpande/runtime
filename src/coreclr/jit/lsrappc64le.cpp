@@ -1506,9 +1506,17 @@ int LinearScan::BuildNode(GenTree* tree)
 
 	       default:
 	       {
+#ifdef DEBUG
 	           printf("LSRA BuildNode: Unhandled operation: %s (oper=%d)\n",
 	                  GenTree::OpName(tree->OperGet()), tree->OperGet());
-	           _ASSERTE(!"NYI");
+#else
+	           printf("LSRA BuildNode: Unhandled operation: oper=%d\n", tree->OperGet());
+#endif
+#ifdef DEBUG
+	           abort();
+#else
+	           unreached();
+#endif
 	       }
 	   }
 

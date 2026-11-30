@@ -967,11 +967,19 @@ void CodeGen::genCodeForTreeNode(GenTree* treeNode)
             break;
 
         default:
+#ifdef DEBUG
             printf("ERROR: Unhandled tree node operation: %s (oper=%d)\n",
                    GenTree::OpName(treeNode->gtOper), treeNode->gtOper);
+#else
+            printf("ERROR: Unhandled tree node operation: oper=%d\n", treeNode->gtOper);
+#endif
             printf("Tree node details: type=%s, flags=0x%x\n",
                    varTypeName(treeNode->TypeGet()), treeNode->gtFlags);
+#ifdef DEBUG
             abort();
+#else
+            unreached();
+#endif
     }
 }
 
