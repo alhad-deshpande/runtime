@@ -49907,7 +49907,7 @@ bool GCHeap::StressHeap(gc_alloc_context * context)
                 uint8_t* freeObj = ((uint8_t*) str) + sizeToNextObj - sizeOfNewObj;
                 pGenGCHeap->make_unused_array (freeObj, sizeOfNewObj);
 
-#if !defined(TARGET_AMD64) && !defined(TARGET_X86) && !defined(TARGET_POWERPC64)
+#if !defined(TARGET_AMD64) && !defined(TARGET_X86)
                 // ensure that the write to the new free object is seen by
                 // background GC *before* the write to the string length below
                 MemoryBarrier();
