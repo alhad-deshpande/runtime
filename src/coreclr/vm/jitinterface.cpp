@@ -12492,6 +12492,8 @@ CorJitResult invokeCompileMethodHelper(EEJitManager *jitMgr,
 #if defined(TARGET_POWERPC64)
     MethodDesc* ftnDesc = GetMethod(info->ftn);
     const char* ftnName = ftnDesc->GetName();
+    LPCUTF8 ftnClassNamespace = NULL;
+    LPCUTF8 ftnClassName = ftnDesc->GetMethodTable()->GetFullyQualifiedNameInfo(&ftnClassNamespace);
 
     char filename[64];
     std::time_t now = std::time(nullptr);
@@ -12500,9 +12502,10 @@ CorJitResult invokeCompileMethodHelper(EEJitManager *jitMgr,
     FILE* fp = fopen(filename, "a");
 
     if (fp != nullptr)
-        fprintf(fp,"Jitting -> %s:%s\n",ftnDesc->m_pszDebugClassName,ftnName);
-
-    fclose(fp);
+    {
+        fprintf(fp,"Jitting -> %s:%s\n",ftnClassName != NULL ? ftnClassName : "<unknown>",ftnName);
+        fclose(fp);
+    }
 #endif
 
     if (FAILED(ret))

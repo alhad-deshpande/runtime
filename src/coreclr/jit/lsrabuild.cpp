@@ -609,7 +609,11 @@ RefPosition* LinearScan::newRefPosition(Interval*        theInterval,
             JITDUMP("  interval->registerType = %s\n", varTypeName(theInterval->registerType));
             printf("  mask = 0x%llx\n", (unsigned long long)mask);
             printf("  allRegs(registerType) = 0x%llx\n", (unsigned long long)allRegs(theInterval->registerType));
+#ifdef DEBUG
             printf("  theTreeNode = %s\n", theTreeNode ? GenTree::OpName(theTreeNode->OperGet()) : "nullptr");
+#else
+            printf("  theTreeNode = %s\n", theTreeNode ? "<non-null>" : "nullptr");
+#endif
         }
 #endif
         assert((allRegs(theInterval->registerType) & mask) != 0);

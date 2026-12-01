@@ -967,11 +967,19 @@ void CodeGen::genCodeForTreeNode(GenTree* treeNode)
             break;
 
         default:
+#ifdef DEBUG
             printf("ERROR: Unhandled tree node operation: %s (oper=%d)\n",
                    GenTree::OpName(treeNode->gtOper), treeNode->gtOper);
+#else
+            printf("ERROR: Unhandled tree node operation: oper=%d\n", treeNode->gtOper);
+#endif
             printf("Tree node details: type=%s, flags=0x%x\n",
                    varTypeName(treeNode->TypeGet()), treeNode->gtFlags);
+#ifdef DEBUG
             abort();
+#else
+            unreached();
+#endif
     }
 }
 
@@ -5204,14 +5212,15 @@ void CodeGen::genCodeForIndir(GenTreeIndir* tree)
 
     genConsumeAddress(tree->Addr());
 
+    GetEmitter()->emitInsLoadStoreOp(ins, emitActualTypeSize(type), targetReg, tree);
+
     if (tree->IsVolatile())
     {
-        // Issue a full memory barrier before a volatile load
+        // A volatile load has acquire semantics: later loads/stores must not be
+        // reordered before it, so the barrier goes after the load.
         // PowerPC64: hwsync provides a full memory barrier
         instGen(INS_hwsync);
     }
-
-    GetEmitter()->emitInsLoadStoreOp(ins, emitActualTypeSize(type), targetReg, tree);
 
     // PowerPC64 has no sign-extending byte load (no lba instruction).
     // lbz always zero-extends; for a signed byte (TYP_BYTE) we must follow

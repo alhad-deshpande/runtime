@@ -23,6 +23,8 @@
   <PropertyGroup>
     <BuildDll>true</BuildDll>
     <BuildDll Condition="'$(TargetOS)' == 'netbsd' or '$(TargetOS)' == 'illumos' or '$(TargetOS)' == 'solaris' or '$(TargetOS)' == 'haiku'">false</BuildDll>
+    <!-- crossgen2 has no ppc64le (ReadyToRun) target; ship the IL System.Private.CoreLib instead. -->
+    <BuildDll Condition="'$(TargetArchitecture)' == 'ppc64le'">false</BuildDll>
 
     <BuildPdb>false</BuildPdb>
     <BuildPdb Condition="$(BuildDll) and '$(OS)' == 'Windows_NT' and '$(TargetOS)' == 'windows'">true</BuildPdb>
