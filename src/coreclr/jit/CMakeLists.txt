@@ -664,6 +664,10 @@ if (CLR_CMAKE_TARGET_ARCH_LOONGARCH64)
   create_standalone_jit(TARGET clrjit_unix_loongarch64_${ARCH_HOST_NAME} OS unix ARCH loongarch64 DESTINATIONS .)
 endif (CLR_CMAKE_TARGET_ARCH_LOONGARCH64)
 
+if (CLR_CMAKE_TARGET_ARCH_POWERPC64)
+  create_standalone_jit(TARGET clrjit_unix_ppc64le_${ARCH_HOST_NAME} OS unix ARCH ppc64le DESTINATIONS .)
+endif (CLR_CMAKE_TARGET_ARCH_POWERPC64)
+
 if (CLR_CMAKE_TARGET_ARCH_RISCV64)
   create_standalone_jit(TARGET clrjit_unix_riscv64_${ARCH_HOST_NAME} OS unix ARCH riscv64 DESTINATIONS .)
 else()
