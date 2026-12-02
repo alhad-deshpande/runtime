@@ -897,9 +897,20 @@ typedef struct _DISPATCHER_CONTEXT {
 #elif defined(HOST_POWERPC64)
 
 typedef struct _DISPATCHER_CONTEXT {
-    // PPC64LE does not build the VM or JIT at this point,
-    // so we only provide a dummy definition.
-    DWORD Reserved;
+    ULONG64 ControlPc;
+    ULONG64 ImageBase;
+    PRUNTIME_FUNCTION FunctionEntry;
+    ULONG64 EstablisherFrame;
+    ULONG64 TargetIp;
+    PCONTEXT ContextRecord;
+    PEXCEPTION_ROUTINE LanguageHandler;
+    PVOID HandlerData;
+    PVOID HistoryTable;
+    BOOLEAN ControlPcIsUnwound;
+    // Live frame pointer (r31) of the frame the personality routine is invoked for, captured
+    // before that frame was virtually unwound (ContextRecord holds the caller's r31 in the first pass).
+    // IL filter funclets need it: after a localloc the frame pointer cannot be derived from the caller SP.
+    ULONG64 CurrentFramePointer;
 } DISPATCHER_CONTEXT, *PDISPATCHER_CONTEXT;
 
 #elif defined(HOST_WASMARCH)

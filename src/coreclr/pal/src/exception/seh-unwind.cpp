@@ -149,8 +149,15 @@ enum
     ASSIGN_REG(S10)        \
     ASSIGN_REG(S11)
 #elif (defined(HOST_UNIX) && defined(HOST_POWERPC64))
+// Link (LR) must be passed to the unwinder: when the PC is in a prolog before the return address
+// has been saved (e.g. a fault on the stdu of a function that allocates a frame), the caller's
+// address is only available in the LR register. unwContext is not initialized with unw_getcontext
+// on this path, so omitting it would leave libunwind reading stale stack memory.
 #define ASSIGN_UNWIND_REGS \
     ASSIGN_REG(Nip)        \
+    ASSIGN_REG(Link)       \
+    ASSIGN_REG(R1)	   \
+    ASSIGN_REG(R2)	   \
     ASSIGN_REG(R14)        \
     ASSIGN_REG(R15)        \
     ASSIGN_REG(R16)        \
@@ -449,7 +456,8 @@ void UnwindContextToWinContext(unw_cursor_t *cursor, CONTEXT *winContext)
     unw_get_reg(cursor, UNW_RISCV_X26, (unw_word_t *) &winContext->S10);
     unw_get_reg(cursor, UNW_RISCV_X27, (unw_word_t *) &winContext->S11);
 #elif (defined(HOST_UNIX) && defined(HOST_POWERPC64))
-    unw_get_reg(cursor, UNW_REG_SP, (unw_word_t *) &winContext->R31);
+    unw_get_reg(cursor, UNW_REG_SP, (unw_word_t *) &winContext->R1);
+    unw_get_reg(cursor, UNW_PPC64_R2, (unw_word_t *) &winContext->R2);
     unw_get_reg(cursor, UNW_REG_IP, (unw_word_t *) &winContext->Nip);
     unw_get_reg(cursor, UNW_PPC64_R14, (unw_word_t *) &winContext->R14);
     unw_get_reg(cursor, UNW_PPC64_R15, (unw_word_t *) &winContext->R15);
@@ -468,6 +476,7 @@ void UnwindContextToWinContext(unw_cursor_t *cursor, CONTEXT *winContext)
     unw_get_reg(cursor, UNW_PPC64_R28, (unw_word_t *) &winContext->R28);
     unw_get_reg(cursor, UNW_PPC64_R29, (unw_word_t *) &winContext->R29);
     unw_get_reg(cursor, UNW_PPC64_R30, (unw_word_t *) &winContext->R30);
+    unw_get_reg(cursor, UNW_PPC64_R31, (unw_word_t *) &winContext->R31);
 #elif defined(HOST_WASMARCH)
     ASSERT("UnwindContextToWinContext not implemented for WASM");
 #else

@@ -60,6 +60,7 @@ public:
     static const bool IsArmArch = true;
     static const bool IsLoongArch64 = false;
     static const bool IsRiscV64 = false;
+    static const bool IsPowerPC64 = false;
 #elif defined(TARGET_ARM64)
     static const bool IsX86 = false;
     static const bool IsX64 = false;
@@ -68,6 +69,7 @@ public:
     static const bool IsArmArch = true;
     static const bool IsLoongArch64 = false;
     static const bool IsRiscV64 = false;
+    static const bool IsPowerPC64 = false;
 #elif defined(TARGET_AMD64)
     static const bool IsX86 = false;
     static const bool IsX64 = true;
@@ -76,6 +78,7 @@ public:
     static const bool IsArmArch = false;
     static const bool IsLoongArch64 = false;
     static const bool IsRiscV64 = false;
+    static const bool IsPowerPC64 = false;
 #elif defined(TARGET_X86)
     static const bool IsX86 = true;
     static const bool IsX64 = false;
@@ -84,6 +87,7 @@ public:
     static const bool IsArmArch = false;
     static const bool IsLoongArch64 = false;
     static const bool IsRiscV64 = false;
+    static const bool IsPowerPC64 = false;
 #elif defined(TARGET_LOONGARCH64)
     static const bool IsX86 = false;
     static const bool IsX64 = false;
@@ -92,6 +96,7 @@ public:
     static const bool IsArmArch = false;
     static const bool IsLoongArch64 = true;
     static const bool IsRiscV64 = false;
+    static const bool IsPowerPC64 = false;
 #elif defined(TARGET_RISCV64)
     static const bool IsX86 = false;
     static const bool IsX64 = false;
@@ -100,6 +105,7 @@ public:
     static const bool IsArmArch = false;
     static const bool IsLoongArch64 = false;
     static const bool IsRiscV64 = true;
+    static const bool IsPowerPC64 = false;
 #elif defined(TARGET_WASMARCH)
     static const bool IsX86 = false;
     static const bool IsX64 = false;
@@ -108,6 +114,16 @@ public:
     static const bool IsArmArch = false;
     static const bool IsLoongArch64 = false;
     static const bool IsRiscV64 = false;
+    static const bool IsPowerPC64 = false;
+#elif defined(TARGET_POWERPC64)
+    static const bool IsX86 = false;
+    static const bool IsX64 = false;
+    static const bool IsArm64 = false;
+    static const bool IsArm32 = false;
+    static const bool IsArmArch = false;
+    static const bool IsLoongArch64 = false;
+    static const bool IsRiscV64 = false;
+    static const bool IsPowerPC64 = true;
 #else
 #error Unknown architecture
 #endif
