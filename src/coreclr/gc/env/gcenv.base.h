@@ -220,7 +220,6 @@ typedef DWORD (WINAPI *PTHREAD_START_ROUTINE)(void* lpThreadParameter);
 
 #ifdef __powerpc64__
  #define YieldProcessor()
- #define MemoryBarrier __sync_synchronize
 #endif // __powerpc64__
 
 #endif // _MSC_VER

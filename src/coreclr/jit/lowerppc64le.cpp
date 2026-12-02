@@ -741,21 +741,7 @@ void Lowering::ContainCheckStoreIndir(GenTreeStoreInd* node)
 //
 void Lowering::ContainCheckIndir(GenTreeIndir* indirNode)
 {
-    // If this is the rhs of a block copy it will be handled when we handle the store.
-    if (indirNode->TypeGet() == TYP_STRUCT)
-    {
-        return;
-    }
-
-    GenTree* addr = indirNode->Addr();
-
-    // A local's address must be contained into the indirection (stack addr mode): the emitter
-    // cannot track GC lifetime of a local whose address was evaluated into a register.
-    if (addr->OperIs(GT_LCL_ADDR) && !indirNode->OperIs(GT_NULLCHECK) &&
-        IsContainableLclAddr(addr->AsLclFld(), indirNode->Size()))
-    {
-        MakeSrcContained(indirNode, addr);
-    }
+    return;
 }
 
 //------------------------------------------------------------------------

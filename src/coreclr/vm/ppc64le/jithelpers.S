@@ -91,17 +91,11 @@ LOCAL_LABEL(JIT_WriteBarrier_LocalEntry):
 	// hardware-exception unwind reads this slot at [SP - 8] to find the managed caller.
 	mflr %r12
 	std %r12, -8(%r1)
-
-	// PPC64 is weakly ordered: release semantics. All earlier stores (e.g. the
-	// initialization of the object being published) must be visible before the
-	// reference store below (ARM64 uses stlr here).
-	hwsync
-
 	// Store the value
 	std %r4, 0(%r3)
 
-	// Make the reference store visible before any write watch / card table
-	// update below.
+	// PPC64 is weakly ordered: make the reference store visible before any
+	// write watch / card table update below.
 	hwsync
 
 #ifdef WRITE_BARRIER_CHECK
@@ -269,9 +263,6 @@ LEAF_ENTRY JIT_ByRefWriteBarrier, _TEXT
 	// r3 = dst, r4 = src address, r5 = value (loaded above), r2 = TOC (set in prolog).
 	// r6, r7 are available scratch.  We must NOT use bl because this is a LEAF_ENTRY
 	// (LR holds our caller's return address and is never saved/restored here).
-
-	// Release semantics: earlier stores must be visible before the reference store.
-	hwsync
 
 	// Store the value
 	std %r5, 0(%r3)

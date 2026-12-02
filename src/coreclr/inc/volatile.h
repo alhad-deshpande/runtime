@@ -83,9 +83,6 @@
 #define VOLATILE_MEMORY_BARRIER() asm volatile ("dbar 0 " : : : "memory")
 #elif defined(HOST_RISCV64)
 #define VOLATILE_MEMORY_BARRIER() asm volatile ("fence rw,rw" : : : "memory")
-#elif defined(HOST_POWERPC64)
-// Power has a weak memory model; a compiler-only barrier is not enough.
-#define VOLATILE_MEMORY_BARRIER() asm volatile ("sync" : : : "memory")
 #else
 //
 // For GCC, we prevent reordering by the compiler by inserting the following after a volatile
