@@ -32,7 +32,7 @@ while read -r line; do
     printf "LEAF_ENTRY %s%s, _TEXT\n" "$prefix1" "$line"
     printf "    %s EXTERNAL_C_FUNC(%s%s)\n" "$jump" "$prefix2" "$line"
     if [[ "$arch" == "ppc64le" ]]; then
-      printf "    nop\n"
+        printf "    nop\n"
     fi
     printf "LEAF_END %s%s, _TEXT\n\n" "$prefix1" "$line"
   fi
