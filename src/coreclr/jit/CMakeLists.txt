@@ -284,7 +284,13 @@ set( JIT_S390X_SOURCES
 )
 
 set( JIT_POWERPC64_SOURCES
-  # Not supported as JIT target
+  ${JIT_NATIVE_TARGET_SOURCES}
+  codegenppc64le.cpp
+  emitppc64le.cpp
+  lowerppc64le.cpp
+  lsrappc64le.cpp
+  targetppc64le.cpp
+  unwindppc64le.cpp
 )
 
 set( JIT_LOONGARCH64_SOURCES
@@ -487,8 +493,11 @@ set ( JIT_S390X_HEADERS
   # Not supported as JIT target
 )
 
-set ( JIT_POWERPC64_HEADERS
-  # Not supported as JIT target
+set( JIT_POWERPC64_HEADERS
+    emitppc64le.h
+    emitfmtsppc64le.h
+    instrsppc64le.h
+    registerppc64le.h
 )
 
 set( JIT_LOONGARCH64_HEADERS
@@ -546,6 +555,8 @@ convert_to_absolute_path(JIT_RISCV64_SOURCES ${JIT_RISCV64_SOURCES})
 convert_to_absolute_path(JIT_RISCV64_HEADERS ${JIT_RISCV64_HEADERS})
 convert_to_absolute_path(JIT_WASM_SOURCES ${JIT_WASM_SOURCES})
 convert_to_absolute_path(JIT_WASM_HEADERS ${JIT_WASM_HEADERS})
+convert_to_absolute_path(JIT_POWERPC64_SOURCES ${JIT_POWERPC64_SOURCES})
+convert_to_absolute_path(JIT_POWERPC64_HEADERS ${JIT_POWERPC64_HEADERS})
 
 if(CLR_CMAKE_TARGET_ARCH_AMD64)
   set(JIT_ARCH_SOURCES ${JIT_AMD64_SOURCES})
@@ -749,6 +760,10 @@ endif (CLR_CMAKE_TARGET_ARCH_WASMARCH)
 if (CLR_CMAKE_TARGET_ARCH_LOONGARCH64)
   create_standalone_jit(TARGET clrjit_unix_loongarch64_${ARCH_HOST_NAME} OS unix ARCH loongarch64)
 endif (CLR_CMAKE_TARGET_ARCH_LOONGARCH64)
+
+if (CLR_CMAKE_TARGET_ARCH_POWERPC64)
+  create_standalone_jit(TARGET clrjit_unix_ppc64le_${ARCH_HOST_NAME} OS unix ARCH ppc64le)
+endif (CLR_CMAKE_TARGET_ARCH_POWERPC64)
 
 if (CLR_CMAKE_TARGET_ARCH_RISCV64)
   create_standalone_jit(TARGET clrjit_unix_riscv64_${ARCH_HOST_NAME} OS unix ARCH riscv64)
