@@ -63,7 +63,7 @@ LEAF_END JIT_GetDynamicGCStaticBase_SingleAppDomain, _TEXT
 # PPC64LE ELFv2 arguments:
 #   r3 = throwable object (NULL for finally/fault)
 #   r4 = funclet entry point
-#   r5 = &CONTEXT.R14
+#   r5 = CONTEXT* of the managed parent frame
 #   r6 = address where this helper's SP is stored
 #
 # Returns:
@@ -127,8 +127,8 @@ NESTED_ENTRY CallEHFunclet, _TEXT, NoHandler
     # CallHandler needs this value while the funclet is active.
     std     %r1, 0(%r6)
 
-    # r5 = &CONTEXT.R14.
-    # R14-R31 are contiguous, 8 bytes each.
+    # Point r5 at CONTEXT.R14. R14-R31 are contiguous, 8 bytes each.
+    addi    %r5, %r5, OFFSETOF__CONTEXT__R14
     ld      %r14,   0(%r5)
     ld      %r15,   8(%r5)
     ld      %r16,  16(%r5)
@@ -195,45 +195,50 @@ NESTED_END CallEHFunclet, _TEXT
 #
 # PPC64LE ELFv2 arguments:
 #   r3 = throwable object
-#   r4 = CallerSP of the dynamically containing frame
+#   r4 = CONTEXT* of the frame being filtered
 #   r5 = filter funclet entry point
 #   r6 = address where this helper's SP is stored
-#   r7 = live frame pointer (r31) of the frame being filtered
 #
-# The filter funclet is entered with r3 = throwable, r4 = CallerSP and
-# r5 = live frame pointer.  After a localloc the frame pointer cannot be
-# derived from CallerSP, so the VM passes it explicitly.
+# The filter funclet accesses the locals of the frame being filtered through
+# the frame pointer (r31), which is loaded from the CONTEXT together with the
+# TOC pointer (r2).
 #
 # Returns:
 #   r3 = filter result
 #
 NESTED_ENTRY CallEHFilterFunclet, _TEXT, NoHandler
 
-    # Preserve this helper's LR and TOC.
+    # Preserve this helper's LR and TOC in its caller linkage area.
     mflr    %r0
     std     %r0, 16(%r1)
     std     %r2, 24(%r1)
 
-    # Minimal PPC64LE linkage frame.
-    stdu    %r1, -32(%r1)
-    .cfi_def_cfa_offset 32
+    # 32-byte linkage area + saved r31, rounded to 16 bytes.
+    stdu    %r1, -48(%r1)
+    .cfi_def_cfa_offset 48
     .cfi_offset 65, 16
     .cfi_offset 2, 24
+    .cfi_offset 31, -16
+
+    # Save this helper's frame pointer before replacing it with the parent's.
+    std     %r31, 32(%r1)
 
     # Record this helper's SP for the VM.
     std     %r1, 0(%r6)
 
+    # Load the parent's frame pointer and TOC from the CONTEXT.
+    ld      %r31, OFFSETOF__CONTEXT__R31(%r4)
+    ld      %r2,  OFFSETOF__CONTEXT__R2(%r4)
+
     # r3 remains throwable.
-    # r4 remains CallerSP.
-    # r5 = live frame pointer of the filtered frame (from r7).
     # ELFv2 indirect-call target convention.
     mr      %r12, %r5
-    mr      %r5, %r7
     mtctr   %r12
     bctrl
 
     # Restore helper state.
-    addi    %r1, %r1, 32
+    ld      %r31, 32(%r1)
+    addi    %r1, %r1, 48
     ld      %r2, 24(%r1)
     ld      %r0, 16(%r1)
     mtlr    %r0

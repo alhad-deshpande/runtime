@@ -9748,7 +9748,14 @@ CorInfoHFAElemType CEEInfo::getHFAType(CORINFO_CLASS_HANDLE hClass)
 
     TypeHandle VMClsHnd(hClass);
 
+#if defined(TARGET_POWERPC64)
+    if (VMClsHnd.IsHFA())
+    {
+        result = VMClsHnd.GetHFAType();
+    }
+#else
     result = VMClsHnd.GetHFAType();
+#endif
 
     EE_TO_JIT_TRANSITION();
 
@@ -11889,7 +11896,7 @@ void CEEJitInfo::allocUnwindInfo (
 
     RUNTIME_FUNCTION__SetBeginAddress(pRuntimeFunction, currentCodeOffset + startOffset);
 
-#ifdef TARGET_AMD64
+#if defined(TARGET_AMD64) || defined(TARGET_POWERPC64)
     pRuntimeFunction->EndAddress        = currentCodeOffset + endOffset;
 #endif
 

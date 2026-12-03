@@ -51,8 +51,7 @@ EXTERN_C void SinglecastDelegateInvokeStub();
 #define ENREGISTERED_PARAMTYPE_MAXSIZE          16   // bytes (2*pointer_size = 2*8 = 16 --> maximum size of structure passed in registers)
 #define ENREGISTERED_RETURNTYPE_MAXSIZE         16   // bytes (two GPRs: r3 and r4 can return up to 16 bytes)
 #define ENREGISTERED_RETURNTYPE_INTEGER_MAXSIZE 16   // bytes (structs up to 16 bytes are returned in r3/r4)
-#define CALLDESCR_ARGREGS                       1   // CallDescrWorker has ArgumentRegister parameter
-#define CALLDESCR_FPARGREGS                     1   // CallDescrWorker has FloatArgumentRegisters parameter
+#define HAS_FLOAT_ARGUMENT_REGISTERS            1   // Calling convention has separate floating-point argument registers
 
 #define FLOAT_REGISTER_SIZE 8 // each register in FloatArgumentRegisters is 8 bytes.
 
@@ -264,9 +263,31 @@ inline TADDR GetFP(const CONTEXT * context)
 }
 
 
+inline void SetFirstArgReg(CONTEXT *context, TADDR value)
+{
+    LIMITED_METHOD_DAC_CONTRACT;
+    context->R3 = (DWORD64)value;
+}
+
+inline TADDR GetFirstArgReg(CONTEXT *context)
+{
+    LIMITED_METHOD_DAC_CONTRACT;
+    return (TADDR)(context->R3);
+}
+
+inline void SetSecondArgReg(CONTEXT *context, TADDR value)
+{
+    LIMITED_METHOD_DAC_CONTRACT;
+    context->R4 = (DWORD64)value;
+}
+
+inline TADDR GetSecondArgReg(CONTEXT *context)
+{
+    LIMITED_METHOD_DAC_CONTRACT;
+    return (TADDR)(context->R4);
+}
+
 extern "C" TADDR GetCurrentSP();
-extern "C" void InterpreterStubThunk();
-extern "C" void InterpreterStubThunkProlog();
 
 //**********************************************************************
 // Jump thunks

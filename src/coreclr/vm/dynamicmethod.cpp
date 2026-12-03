@@ -465,7 +465,11 @@ HeapList* HostCodeHeap::InitializeHeapList(CodeHeapRequestInfo *pInfo)
 #if defined(TARGET_64BIT)
     if (pHp->CLRPersonalityRoutine != NULL)
     {
+#ifdef TARGET_POWERPC64
+        ExecutableWriterHolder<BYTE> personalityRoutineWriterHolder(pHp->CLRPersonalityRoutine, BACK_TO_BACK_JUMP_ALLOCATE_SIZE);
+#else
         ExecutableWriterHolder<BYTE> personalityRoutineWriterHolder(pHp->CLRPersonalityRoutine, 12);
+#endif
         emitBackToBackJump(pHp->CLRPersonalityRoutine, personalityRoutineWriterHolder.GetRW(), (void *)ProcessCLRException);
     }
 #endif

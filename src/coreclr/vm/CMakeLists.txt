@@ -829,6 +829,20 @@ else()
             ${RUNTIME_DIR}/${ARCH_SOURCES_DIR}/MiscStubs.S
             ${RUNTIME_DIR}/${ARCH_SOURCES_DIR}/WriteBarriers.S
         )
+    elseif(CLR_CMAKE_TARGET_ARCH_POWERPC64)
+        set(VM_SOURCES_WKS_ARCH_ASM
+            ${ARCH_SOURCES_DIR}/asmhelpers.S
+            ${ARCH_SOURCES_DIR}/crthelpers.S
+            ${ARCH_SOURCES_DIR}/externalmethodfixupthunk.S
+            ${ARCH_SOURCES_DIR}/getstate.S
+            ${ARCH_SOURCES_DIR}/jithelpers.S
+            ${ARCH_SOURCES_DIR}/pinvokestubs.S
+            ${ARCH_SOURCES_DIR}/theprestubppc64le.S
+            ${ARCH_SOURCES_DIR}/thunktemplates.S
+            ${ARCH_SOURCES_DIR}/unixasmhelpers.S
+            ${ARCH_SOURCES_DIR}/umthunkstub.S
+            ${ARCH_SOURCES_DIR}/virtualcallstubppc64le.S
+        )
     endif()
 
     set(ASM_SUFFIX S)
@@ -956,6 +970,32 @@ elseif(CLR_CMAKE_TARGET_ARCH_RISCV64)
         ${ARCH_SOURCES_DIR}/profiler.cpp
         ${ARCH_SOURCES_DIR}/singlestepper.cpp
         gcinfodecoder.cpp
+    )
+elseif(CLR_CMAKE_TARGET_ARCH_POWERPC64)
+    set(VM_SOURCES_DAC_AND_WKS_ARCH
+        ${ARCH_SOURCES_DIR}/cgenppc64le.cpp
+        ${ARCH_SOURCES_DIR}/excepppc64le.cpp
+        ${ARCH_SOURCES_DIR}/gmsppc64le.cpp
+        ${ARCH_SOURCES_DIR}/stublinkerppc64le.cpp
+    )
+
+    set(VM_HEADERS_DAC_AND_WKS_ARCH
+        ${ARCH_SOURCES_DIR}/asmconstants.h
+        ${ARCH_SOURCES_DIR}/cgencpu.h
+        ${ARCH_SOURCES_DIR}/excepcpu.h
+        ${ARCH_SOURCES_DIR}/gmscpu.h
+        ${ARCH_SOURCES_DIR}/stublinkerppc64le.h
+    )
+
+    set(VM_SOURCES_WKS_ARCH
+        ${ARCH_SOURCES_DIR}/jitinterfaceppc64le.cpp
+        ${ARCH_SOURCES_DIR}/profiler.cpp
+        exceptionhandling.cpp
+        gcinfodecoder.cpp
+    )
+
+    set(VM_HEADERS_WKS_ARCH
+        exceptionhandling.h
     )
 elseif(CLR_CMAKE_TARGET_ARCH_WASMARCH)
     set(VM_HEADERS_WKS_ARCH_ASM

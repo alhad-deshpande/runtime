@@ -38,6 +38,14 @@ extern MethodDesc* g_pDebuggerInvokeFunctionMethodDesc;
 #define ESTABLISHER_FRAME_ADDRESS_IS_CALLER_SP
 #endif // TARGET_ARM || TARGET_ARM64 || TARGET_X86 || TARGET_LOONGARCH64 || TARGET_RISCV64
 
+#if defined(TARGET_POWERPC64)
+#define ADJUST_PC_UNWOUND_TO_CALL
+#define STACK_RANGE_BOUNDS_ARE_CALLER_SP
+// For PPC64LE, RtlVirtualUnwind sets EstablisherFrame to the caller SP (R1 after the unwind codes
+// have been applied), same as ARM64.
+#define ESTABLISHER_FRAME_ADDRESS_IS_CALLER_SP
+#endif // TARGET_POWERPC64
+
 #ifndef TARGET_UNIX
 void NOINLINE
 ClrUnwindEx(EXCEPTION_RECORD* pExceptionRecord,
@@ -292,6 +300,35 @@ void ExInfo::UpdateNonvolatileRegisters(CONTEXT *pContextRecord, REGDISPLAY *pRe
     UPDATEREG(S10);
     UPDATEREG(S11);
     UPDATEREG(Fp);
+
+#elif defined(TARGET_POWERPC64)
+
+    UPDATEREG(R14);
+    UPDATEREG(R15);
+    UPDATEREG(R16);
+    UPDATEREG(R17);
+    UPDATEREG(R18);
+    UPDATEREG(R19);
+    UPDATEREG(R20);
+    UPDATEREG(R21);
+    UPDATEREG(R22);
+    UPDATEREG(R23);
+    UPDATEREG(R24);
+    UPDATEREG(R25);
+    UPDATEREG(R26);
+    UPDATEREG(R27);
+    UPDATEREG(R28);
+    UPDATEREG(R29);
+    UPDATEREG(R30);
+    // R31 is the JIT frame pointer (established as "mr r31, r1" in the prolog).
+    // The unwind save_reg for R31 records the *caller's* saved r31 in the
+    // backchain slot; restoring that value here would replace CONTEXT.R31 (callee
+    // SP) with the caller's r31 before ClrRestoreNonvolatileContext resumes after
+    // a catch handler, causing frame-relative local variable loads to read from
+    // the wrong address.  The frame pointer is correctly reconstructed by the
+    // unwinder's alloc codes (CONTEXT.R31 = callee SP after VirtualUnwindCallFrame),
+    // so skip the UPDATEREG here.
+    // UPDATEREG(R31);  -- intentionally omitted for PPC64LE frame pointer
 
 #elif defined(TARGET_WASMARCH)
     // nothing to do, wasm doesn't have registers
@@ -1383,7 +1420,20 @@ BOOL HandleHardwareException(PAL_SEHException* ex)
                 // managed code that called the helper, otherwise the stack
                 // walker would skip all the managed frames upto the next
                 // explicit frame.
+#ifdef TARGET_POWERPC64
+                // The marked JIT helpers are leaf assembly routines: they don't change SP, and each one
+                // stores the return address it was called with (the instruction after the managed bctrl)
+                // at [SP - 8] before any instruction that can fault. libunwind ends the stack on these
+                // frames (returns a null IP), so unwind them by hand: read that slot and make the IP the
+                // call instruction itself (like a fault in managed code), so the EH lookup stays inside
+                // the caller's try region.
+                CONTEXT* pHelperContext = ex->GetContextRecord();
+                PCODE returnAddress = *(PCODE*)(GetSP(pHelperContext) - sizeof(PCODE));
+                SetIP(pHelperContext, GetAdjustedCallAddress(returnAddress));
+                pHelperContext->ContextFlags &= ~CONTEXT_EXCEPTION_ACTIVE;
+#else
                 PAL_VirtualUnwind(ex->GetContextRecord());
+#endif
                 ex->GetExceptionRecord()->ExceptionAddress = (PVOID)GetIP(ex->GetContextRecord());
             }
             else
@@ -2996,6 +3046,8 @@ void ExecuteFunctionBelowContext(PCODE functionPtr, CONTEXT *pContext, size_t ta
     pContext->Lr = GetIP(pContext);
 #elif defined(HOST_RISCV64) || defined(HOST_LOONGARCH64)
     pContext->Ra = GetIP(pContext);
+#elif defined(HOST_POWERPC64)
+    pContext->Link = GetIP(pContext);
 #endif
 
     SetFirstArgReg(pContext, arg1);

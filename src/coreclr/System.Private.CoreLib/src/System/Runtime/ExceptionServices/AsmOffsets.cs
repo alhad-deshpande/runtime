@@ -54,6 +54,10 @@ class AsmOffsets
     public const int SIZEOF__REGDISPLAY = 0x54;
     public const int OFFSETOF__REGDISPLAY__SP = 0x4c;
     public const int OFFSETOF__REGDISPLAY__ControlPC = 0x50;
+#elif TARGET_POWERPC64
+    public const int SIZEOF__REGDISPLAY = 0x5f0;
+    public const int OFFSETOF__REGDISPLAY__SP = 0x5d8;
+    public const int OFFSETOF__REGDISPLAY__ControlPC = 0x5e0;
 #endif
 
 #if TARGET_64BIT
@@ -115,6 +119,10 @@ class AsmOffsets
     public const int SIZEOF__REGDISPLAY = 0x50;
     public const int OFFSETOF__REGDISPLAY__SP = 0x48;
     public const int OFFSETOF__REGDISPLAY__ControlPC = 0x4c;
+#elif TARGET_POWERPC64
+    public const int SIZEOF__REGDISPLAY = 0x5e0;
+    public const int OFFSETOF__REGDISPLAY__SP = 0x5d0;
+    public const int OFFSETOF__REGDISPLAY__ControlPC = 0x5d8;
 #endif
 
 #if TARGET_64BIT
@@ -158,6 +166,8 @@ class AsmOffsets
     public const int SIZEOF__PAL_LIMITED_CONTEXT = 0x520;
 #elif TARGET_WASMARCH
     public const int SIZEOF__PAL_LIMITED_CONTEXT = 0x14;
+#elif TARGET_POWERPC64
+    public const int SIZEOF__PAL_LIMITED_CONTEXT = 0x240;
 #endif
 
 #if TARGET_AMD64
@@ -181,6 +191,9 @@ class AsmOffsets
 #elif TARGET_WASMARCH
     public const int OFFSETOF__PAL_LIMITED_CONTEXT__IP = 0x10;
     public const int OFFSETOF__PAL_LIMITED_CONTEXT__FP = 0x0c;
+#elif TARGET_POWERPC64
+    public const int OFFSETOF__PAL_LIMITED_CONTEXT__IP = 0x210;
+    public const int OFFSETOF__PAL_LIMITED_CONTEXT__FP = 0x100;
 #endif
 
     // Offsets / sizes that are different in 64 / 32 bit mode
@@ -257,6 +270,9 @@ class AsmOffsets
 #elif TARGET_WASMARCH
     static_assert(offsetof(CONTEXT, InterpreterIP) == AsmOffsets::OFFSETOF__PAL_LIMITED_CONTEXT__IP);
     static_assert(offsetof(CONTEXT, InterpreterFP) == AsmOffsets::OFFSETOF__PAL_LIMITED_CONTEXT__FP);
+#elif TARGET_POWERPC64
+    static_assert(offsetof(CONTEXT, Nip) == AsmOffsets::OFFSETOF__PAL_LIMITED_CONTEXT__IP);
+    static_assert(offsetof(CONTEXT, R31) == AsmOffsets::OFFSETOF__PAL_LIMITED_CONTEXT__FP);
 #endif
     static_assert(sizeof(REGDISPLAY) == AsmOffsets::SIZEOF__REGDISPLAY);
     static_assert(offsetof(REGDISPLAY, SP) == AsmOffsets::OFFSETOF__REGDISPLAY__SP);
