@@ -5878,6 +5878,9 @@ HRESULT CordbNativeFrame::GetLocalRegisterValue(CorDebugRegister reg,
         case IDacDbiInterface::kArchLoongArch64:
             isFloatingPoint = (reg >= REGISTER_LOONGARCH64_F0) && (reg <= REGISTER_LOONGARCH64_F31);
             break;
+        case IDacDbiInterface::kArchPowerPC64:
+            isFloatingPoint = (reg >= REGISTER_PPC64LE_F0) && (reg <= REGISTER_PPC64LE_F31);
+            break;
         default:
             break;
     }
@@ -6157,6 +6160,10 @@ HRESULT CordbNativeFrame::GetLocalFloatingPointValue(DWORD index,
         case IDacDbiInterface::kArchRiscV64:
             firstRegister = REGISTER_RISCV64_F0;
             lastRegister = REGISTER_RISCV64_F31;
+            break;
+        case IDacDbiInterface::kArchPowerPC64:
+            firstRegister = REGISTER_PPC64LE_F0;
+            lastRegister = REGISTER_PPC64LE_F31;
             break;
         default:
             return E_INVALIDARG;
@@ -7514,6 +7521,10 @@ HRESULT CordbJITILFrame::GetNativeVariable(CordbType *type,
                 case IDacDbiInterface::kArchRiscV64:
                     hr = m_nativeFrame->GetLocalFloatingPointValue(
                         pNativeVarInfo->loc.vlReg.vlrReg + REGISTER_RISCV64_F0, type, ppValue);
+                    break;
+                case IDacDbiInterface::kArchPowerPC64:
+                    hr = m_nativeFrame->GetLocalFloatingPointValue(
+                        pNativeVarInfo->loc.vlReg.vlrReg + REGISTER_PPC64LE_F0, type, ppValue);
                     break;
                 case IDacDbiInterface::kArchAMD64:
                 case IDacDbiInterface::kArchArm64:

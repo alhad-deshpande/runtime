@@ -1420,6 +1420,13 @@ static_assert(DBG_TARGET_REGNUM_AMBIENT_SP == ICorDebugInfo::REGNUM_AMBIENT_SP);
 #elif defined(TARGET_WASMARCH)
 #define DBG_TARGET_REGNUM_SP 0
 #define DBG_TARGET_REGNUM_AMBIENT_SP 0
+#elif defined(TARGET_POWERPC64)
+#define DBG_TARGET_REGNUM_SP 1
+#define DBG_TARGET_REGNUM_AMBIENT_SP 37
+#ifdef TARGET_POWERPC64
+static_assert(DBG_TARGET_REGNUM_SP == ICorDebugInfo::REGNUM_SP);
+static_assert(DBG_TARGET_REGNUM_AMBIENT_SP == ICorDebugInfo::REGNUM_AMBIENT_SP);
+#endif
 #else
 #error Target registers are not defined for this platform
 #endif

@@ -8580,6 +8580,8 @@ HRESULT STDMETHODCALLTYPE DacDbiInterfaceImpl::GetTargetInfo(OUT TargetInfo * pT
     pTargetInfo->arch = kArchRiscV64;
 #elif defined(TARGET_WASMARCH)
     pTargetInfo->arch = kArchWasm;
+#elif defined(TARGET_POWERPC64)
+    pTargetInfo->arch = kArchPowerPC64;
 #else
     pTargetInfo->arch = kArchUnknown;
 #endif

@@ -72,6 +72,17 @@ struct UserPacMask
 #define user_fpregs_struct lasx_context
 #endif
 
+#if defined(__powerpc64__)
+// pt_regs is the ppc64 equivalent of user_regs_struct (NT_PRSTATUS).
+#define user_regs_struct pt_regs
+// NT_FPREGSET on ppc64: 32 FPRs followed by the FPSCR.
+struct user_fpregs_struct
+{
+  unsigned long fpr[32];
+  unsigned long fpscr;
+} __attribute__((__packed__));
+#endif
+
 class ThreadInfo;
 
 // Thread info
@@ -178,6 +189,10 @@ public:
     inline const uint64_t GetInstructionPointer() const { return MCREG_Pc(m_gpRegisters); }
     inline const uint64_t GetStackPointer() const { return MCREG_Sp(m_gpRegisters); }
     inline const uint64_t GetFramePointer() const { return MCREG_Fp(m_gpRegisters); }
+#elif defined(__powerpc64__)
+    inline const uint64_t GetInstructionPointer() const { return m_gpRegisters.nip; }
+    inline const uint64_t GetStackPointer() const { return m_gpRegisters.gpr[1]; }
+    inline const uint64_t GetFramePointer() const { return m_gpRegisters.gpr[31]; }
 #endif
 #endif // __APPLE__
 

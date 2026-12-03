@@ -8265,6 +8265,7 @@ HRESULT CordbProcess::GetStackwalkControlPCAdjustOffset(ULONG32 * pcbOffset)
         case IDacDbiInterface::kArchArm64:
         case IDacDbiInterface::kArchLoongArch64:
         case IDacDbiInterface::kArchRiscV64:
+        case IDacDbiInterface::kArchPowerPC64:
             *pcbOffset = 4;
             break;
 

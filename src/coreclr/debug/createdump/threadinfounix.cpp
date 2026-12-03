@@ -218,7 +218,35 @@ ThreadInfo::GetThreadContext(uint32_t flags, CONTEXT* context) const
         memcpy(context->F, m_snapshot.m_fpRegisters.fpregs, sizeof(context->F));
         context->Fcsr = m_snapshot.m_fpRegisters.fcsr;
     }
-#else
+#elif defined(__powerpc64__)
+    if ((flags & CONTEXT_CONTROL) == CONTEXT_CONTROL)
+    {
+        context->Nip = m_snapshot.m_gpRegisters.nip;
+        context->R1 = m_snapshot.m_gpRegisters.gpr[1];
+        context->Link = m_snapshot.m_gpRegisters.link;
+        context->Ctr = m_snapshot.m_gpRegisters.ctr;
+        context->Msr = m_snapshot.m_gpRegisters.msr;
+    }
+    if ((flags & CONTEXT_INTEGER) == CONTEXT_INTEGER)
+    {
+        // R0..R31 are contiguous DWORD64 fields in CONTEXT.
+        for (int i = 0; i < 32; i++)
+        {
+            (&context->R0)[i] = m_snapshot.m_gpRegisters.gpr[i];
+        }
+    }
+    if ((flags & CONTEXT_FLOATING_POINT) == CONTEXT_FLOATING_POINT)
+    {
+        assert((sizeof(context->F0) * 32) == sizeof(m_snapshot.m_fpRegisters.fpr));
+
+        // F0..F31 are contiguous DWORD64 fields in CONTEXT.
+        for (int i = 0; i < 32; i++)
+        {
+            (&context->F0)[i] = m_snapshot.m_fpRegisters.fpr[i];
+        }
+
+        context->Fpscr = m_snapshot.m_fpRegisters.fpscr;
+    }#else
 #error Platform not supported
 #endif
 }

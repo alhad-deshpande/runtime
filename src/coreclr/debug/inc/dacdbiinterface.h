@@ -2235,6 +2235,7 @@ public:
         kArchLoongArch64,
         kArchRiscV64,
         kArchWasm,
+        kArchPowerPC64,
     } TargetArchitecture;
 
     typedef enum

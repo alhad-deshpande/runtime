@@ -33,6 +33,9 @@
 #include "loongarch64/primitives.cpp"
 #elif TARGET_RISCV64
 #include "riscv64/primitives.cpp"
+#elif TARGET_POWERPC64
+#include "ppc64le/cordbregisterset.cpp"
+#include "ppc64le/primitives.cpp"
 #else
 #error Unsupported platform
 #endif
