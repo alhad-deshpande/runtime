@@ -429,9 +429,9 @@ CodeGen::CodeGen(Compiler* theCompiler)
     /* Assume that we not fully interruptible */
 
     SetInterruptible(false);
-#if defined(TARGET_ARMARCH) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64)
+#if defined(TARGET_ARMARCH) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined(TARGET_POWERPC64)
     SetHasTailCalls(false);
-#endif // TARGET_ARMARCH || TARGET_LOONGARCH64 || TARGET_RISCV64
+#endif // TARGET_ARMARCH || TARGET_LOONGARCH64 || TARGET_RISCV64 || TARGET_POWERPC64
 #ifdef DEBUG
     genInterruptibleUsed = false;
     genCurDispOffset     = (unsigned)-1;
@@ -2087,6 +2087,8 @@ void CodeGen::genCheckOverflow(GenTree* tree)
                 jumpKind = EJ_hs;
             }
         }
+#elif defined(TARGET_POWERPC64)
+	jumpKind = isUnsignedOverflow ? EJ_ne : EJ_eq; // TODO POWERPC64 vikas temp setting to EJ_ne or EJ_eq need to change accordingly
 #endif // defined(TARGET_ARMARCH)
     }
 
@@ -4063,6 +4065,9 @@ void CodeGen::genZeroInitFltRegs(const regMaskTP& initFltRegs, const regMaskTP& 
                 GetEmitter()->emitIns_R_R(INS_movgr2fr_d, EA_8BYTE, reg, REG_R0);
 #elif defined(TARGET_RISCV64)
                 GetEmitter()->emitIns_R_R(INS_fmv_w_x, EA_4BYTE, reg, REG_R0);
+#elif defined(TARGET_POWERPC64)
+                // We will just zero out the entire vector register. This sets it to a double/float zero value
+                GetEmitter()->emitIns_R_I(INS_movi, EA_16BYTE, reg, 0x00, INS_OPTS_16B);
 #else // TARGET*
 #error Unsupported or unset target architecture
 #endif
@@ -4102,6 +4107,9 @@ void CodeGen::genZeroInitFltRegs(const regMaskTP& initFltRegs, const regMaskTP& 
                 GetEmitter()->emitIns_R_R(INS_movgr2fr_d, EA_8BYTE, reg, REG_R0);
 #elif defined(TARGET_RISCV64)
                 GetEmitter()->emitIns_R_R(INS_fmv_d_x, EA_8BYTE, reg, REG_R0);
+#elif defined(TARGET_POWERPC64)
+                // We will just zero out the entire vector register. This sets it to a double/float zero value
+                GetEmitter()->emitIns_R_I(INS_movi, EA_16BYTE, reg, 0x00, INS_OPTS_16B);
 #else // TARGET*
 #error Unsupported or unset target architecture
 #endif
@@ -4673,11 +4681,14 @@ void CodeGen::genReportGenericContextArg(regNumber initReg, bool* pInitRegZeroed
 #elif defined(TARGET_RISCV64)
     genInstrWithConstant(ins_Store(TYP_I_IMPL), EA_PTRSIZE, reg, genFramePointerReg(),
                          m_compiler->lvaCachedGenericContextArgOffset(), rsGetRsvdReg());
-#else  // !ARM64 !ARM !LOONGARCH64 !RISCV64
+#elif defined(TARGET_POWERPC64)
+    genInstrWithConstant(ins_Store(TYP_I_IMPL), EA_PTRSIZE, reg, genFramePointerReg(),
+                         m_compiler->lvaCachedGenericContextArgOffset(), REG_SCRATCH);
+#else  // !ARM64 !ARM !LOONGARCH64 !RISCV64 !POWERPC64
     // mov [ebp-lvaCachedGenericContextArgOffset()], reg
     GetEmitter()->emitIns_AR_R(ins_Store(TYP_I_IMPL), EA_PTRSIZE, reg, genFramePointerReg(),
                                m_compiler->lvaCachedGenericContextArgOffset());
-#endif // !ARM64 !ARM !LOONGARCH64 !RISCV64
+#endif // !ARM64 !ARM !LOONGARCH64 !RISCV64 !POWERPC64
 }
 #endif // !TARGET_WASMARCH
 
@@ -6265,7 +6276,7 @@ bool Compiler::IsMultiRegReturnedType(CORINFO_CLASS_HANDLE hClass, CorInfoCallCo
     structPassingKind howToReturnStruct;
     var_types         returnType = getReturnTypeForStruct(hClass, callConv, &howToReturnStruct);
 
-#if defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64)
+#if defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined(TARGET_POWERPC64)
     return (varTypeIsStruct(returnType) && (howToReturnStruct != SPK_PrimitiveType));
 #else
     return (varTypeIsStruct(returnType));
@@ -7193,7 +7204,7 @@ void CodeGen::genReturn(GenTree* treeNode)
 #if HAS_FIXED_REGISTER_SET
 #if defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64)
             genSimpleReturn(treeNode);
-#else // !TARGET_ARM64 || !TARGET_LOONGARCH64 || !TARGET_RISCV64
+#else // !TARGET_ARM64 || !TARGET_LOONGARCH64 || !TARGET_RISCV64 || !TARGET_POWERPC64
 #if defined(TARGET_X86)
             if (varTypeUsesFloatReg(treeNode))
             {
@@ -7551,6 +7562,14 @@ void CodeGen::genStructReturn(GenTree* treeNode)
 
             GetEmitter()->emitIns_R_S(ins_Load(type), emitTypeSize(type), toReg, lclNode->GetLclNum(), offset);
         }
+#elif defined(TARGET_POWERPC64)
+        for (unsigned i = 0; i < regCount; ++i)
+        {
+            var_types type   = retTypeDesc.GetReturnRegType(i);
+            unsigned  offset = retTypeDesc.GetReturnFieldOffset(i);
+            regNumber toReg  = retTypeDesc.GetABIReturnReg(i, m_compiler->info.compCallConv);
+            GetEmitter()->emitIns_R_S(ins_Load(type), emitTypeSize(type), toReg, lclNode->GetLclNum(), offset);
+        }
 #else // !TARGET_LOONGARCH64 && !TARGET_RISCV64
 
 #ifdef SWIFT_SUPPORT
@@ -7677,6 +7696,12 @@ void CodeGen::genCallPlaceRegArgs(GenTreeCall* call)
             regNumber argReg = abiInfo.Segment(0).GetRegister();
             genConsumeReg(argNode);
             inst_Mov(genActualType(argNode), argReg, argNode->GetRegNum(), /* canSkip */ true);
+#ifdef TARGET_POWERPC64
+            if (!varTypeIsFloating(argNode->TypeGet()) && varTypeIsArithmetic(argNode->TypeGet()))
+            {
+                genIntRegExtend(argNode->TypeGet(), argReg);
+            }
+#endif
 
             if (call->IsFastTailCall())
             {
@@ -7910,7 +7935,7 @@ void CodeGen::genMultiRegStoreToLocal(GenTreeLclVar* lclNode)
         assert(regCount == varDsc->lvFieldCnt);
     }
 
-#if defined(TARGET_RISCV64) || defined(TARGET_LOONGARCH64)
+#if defined(TARGET_RISCV64) || defined(TARGET_LOONGARCH64) || defined(TARGET_POWERPC64)
     // genMultiRegStoreToLocal is only used for calls on RISC-V and LoongArch
     const ReturnTypeDesc* returnTypeDesc = actualOp1->AsCall()->GetReturnTypeDesc();
 #endif
@@ -7964,7 +7989,7 @@ void CodeGen::genMultiRegStoreToLocal(GenTreeLclVar* lclNode)
         }
         else
         {
-#if defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64)
+#if defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined(TARGET_POWERPC64)
             // Should consider the padding, empty struct fields, etc within a struct.
             offset = returnTypeDesc->GetReturnFieldOffset(i);
 #endif
@@ -8407,6 +8432,12 @@ void CodeGen::genBitCast(var_types targetType, regNumber targetReg, var_types sr
 // Arguments
 //    treeNode - the GT_BITCAST for which we're generating code
 //
+// Notes:
+//    TARGET_POWERPC64 provides its own override in codegenppc64le.cpp because
+//    PPC64LE has no single instruction to move between GPR and FPR register
+//    banks and requires a stack round-trip (std/lfd or stfd/ld).
+//
+#ifndef TARGET_POWERPC64
 void CodeGen::genCodeForBitCast(GenTreeOp* treeNode)
 {
     assert(treeNode->TypeGet() == genActualType(treeNode));
@@ -8428,6 +8459,7 @@ void CodeGen::genCodeForBitCast(GenTreeOp* treeNode)
     }
     genProduceReg(treeNode);
 }
+#endif // !TARGET_POWERPC64
 
 //----------------------------------------------------------------------
 // genCanOmitNormalizationForBswap16:

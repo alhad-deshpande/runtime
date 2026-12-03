@@ -4523,11 +4523,19 @@ void Compiler::lvaFixVirtualFrameOffsets()
         JITDUMP("--- delta bump %d for FP frame\n", codeGen->genTotalFrameSize() - codeGen->genSPtoFPdelta());
         delta += codeGen->genTotalFrameSize() - codeGen->genSPtoFPdelta();
     }
-#elif defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64)
+#elif defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined(TARGET_POWERPC64)
     else
     {
         // FP is used.
+        // PPC64LE: lvaAllocLocalAndSetVirtualOffset already encodes each local's
+        // final SP-relative offset directly (LINKAGE_AREA + paramSave + stkOffs).
+        // Adding compCalleeRegsPushed*8 here would shift every local up into the
+        // callee-saved register area and the TEMP_STORAGE scratch slots, causing
+        // the topmost local to land at FP_save_offset (totalFrameSize - 8) and
+        // clobber the saved r31 value written by the prolog.
+#if !defined(TARGET_POWERPC64)
         delta += (compCalleeRegsPushed << 3);
+#endif // !TARGET_POWERPC64
 
         if ((lvaMonAcquired != BAD_VAR_NUM) && !opts.IsOSR())
         {
@@ -4599,6 +4607,17 @@ void Compiler::lvaFixVirtualFrameOffsets()
                 doAssignStkOffs = false; // Not on frame or an incoming stack arg
             }
         }
+
+#ifdef TARGET_POWERPC64
+        // On PPC64LE, lvaFrameAddress already compensates for the frame size when
+        // accessing incoming stack parameters (it adds genTotalFrameSize() to the
+        // classifier-relative offset).  Applying the generic delta here would shift
+        // every stack param by one extra slot, producing the wrong address.
+        if (doAssignStkOffs && varDsc->lvIsParam && !varDsc->lvIsRegArg && varDsc->lvFramePointerBased)
+        {
+            doAssignStkOffs = false;
+        }
+#endif // TARGET_POWERPC64
 
         if (doAssignStkOffs)
         {
@@ -4680,6 +4699,25 @@ void Compiler::lvaFixVirtualFrameOffsets()
         lvaTable[lvaRetAddrVar].SetStackOffset(REGSIZE_BYTES);
     }
 #endif // !TARGET_ARM64 || !TARGET_LOONGARCH64 || !TARGET_RISCV64
+
+#if defined(TARGET_POWERPC64)
+    // PPC64LE ELFv2: the return address lives in the LR save slot of the caller's linkage
+    // area (the prolog does "std r0, 16(sp)" before "stdu sp, -frame(sp)"), i.e. at
+    // caller-SP + 16. FP == SP after the prolog, so the FP-relative offset is
+    // totalFrameSize + 16. The total frame size is only valid once the layout is final;
+    // earlier layouts just need a placeholder that is not BAD_STK_OFFS.
+    if (lvaRetAddrVar != BAD_VAR_NUM)
+    {
+        constexpr int LR_save_offset = 16;
+        int           retAddrOffs    = LR_save_offset;
+        if ((lvaDoneFrameLayout == FINAL_FRAME_LAYOUT) && !compLocallocUsed)
+        {
+            assert(codeGen->isFramePointerUsed());
+            retAddrOffs += codeGen->genTotalFrameSize();
+        }
+        lvaTable[lvaRetAddrVar].SetStackOffset(retAddrOffs);
+    }
+#endif // TARGET_POWERPC64
 }
 
 #ifdef TARGET_ARM
@@ -4922,6 +4960,15 @@ void Compiler::lvaAssignVirtualFrameOffsetsToLocals()
     }
 #endif
 
+#ifdef TARGET_POWERPC64
+    // Placeholder so the "already assigned" check in the locals loop below holds.
+    // The real FP-relative offset is set at the end of lvaFixVirtualFrameOffsets.
+    if (lvaRetAddrVar != BAD_VAR_NUM)
+    {
+        lvaTable[lvaRetAddrVar].SetStackOffset(0);
+    }
+#endif
+
     // If we are an OSR method, we "inherit" the frame of the original method
     //
     if (opts.IsOSR())
@@ -4995,6 +5042,7 @@ void Compiler::lvaAssignVirtualFrameOffsetsToLocals()
     }
 #endif
 
+#ifndef TARGET_POWERPC64
     stkOffs -= compCalleeRegsPushed * REGSIZE_BYTES;
 #endif // HAS_FIXED_REGISTER_SET
 
@@ -5010,6 +5058,17 @@ void Compiler::lvaAssignVirtualFrameOffsetsToLocals()
     // portion of the frame.
     //
     compLclFrameSize = 0;
+
+#ifdef TARGET_POWERPC64
+    // For PPC64LE, allocate the outgoing argument space first, before local variables.
+    // This ensures local variables (including multireg-arg structs) don't overlap
+    // with the outgoing argument space.
+    if (lvaOutgoingArgSpaceSize > 0)
+    {
+        noway_assert((lvaOutgoingArgSpaceSize % TARGET_POINTER_SIZE) == 0);
+        stkOffs = lvaAllocLocalAndSetVirtualOffset(lvaOutgoingArgSpaceVar, lvaLclSize(lvaOutgoingArgSpaceVar), stkOffs);
+    }
+#endif // TARGET_POWERPC64
 
 #ifdef TARGET_AMD64
     // For methods with patchpoints, the Tier0 method must reserve
@@ -5097,7 +5156,11 @@ void Compiler::lvaAssignVirtualFrameOffsetsToLocals()
             // when lvaDoneFrameLayout == FINAL_FRAME_LAYOUT
             //
             lvaIncrementFrameSize(TARGET_POINTER_SIZE);
+#ifdef TARGET_POWERPC64
+            stkOffs += TARGET_POINTER_SIZE;
+#else
             stkOffs -= TARGET_POINTER_SIZE;
+#endif
 
             // If we have any TYP_LONG, TYP_DOUBLE or double aligned structs
             // then we need to allocate a second pointer sized stack slot,
@@ -5107,14 +5170,22 @@ void Compiler::lvaAssignVirtualFrameOffsetsToLocals()
             // be greater (or equal) to what they can be in the final layout.
             //
             lvaIncrementFrameSize(TARGET_POINTER_SIZE);
+#ifdef TARGET_POWERPC64
+            stkOffs += TARGET_POINTER_SIZE;
+#else
             stkOffs -= TARGET_POINTER_SIZE;
+#endif
         }
         else // FINAL_FRAME_LAYOUT
         {
             if (((stkOffs + preSpillSize) % (2 * TARGET_POINTER_SIZE)) != 0)
             {
                 lvaIncrementFrameSize(TARGET_POINTER_SIZE);
+#ifdef TARGET_POWERPC64
+                stkOffs += TARGET_POINTER_SIZE;
+#else
                 stkOffs -= TARGET_POINTER_SIZE;
+#endif
             }
             // We should now have a double-aligned (stkOffs+preSpillSize)
             noway_assert(((stkOffs + preSpillSize) % (2 * TARGET_POINTER_SIZE)) == 0);
@@ -5153,8 +5224,22 @@ void Compiler::lvaAssignVirtualFrameOffsetsToLocals()
         {
             // For CORINFO_CALLCONV_PARAMTYPE (if needed)
             lvaIncrementFrameSize(TARGET_POINTER_SIZE);
+#ifdef TARGET_POWERPC64
+            {
+                const int LINKAGE_AREA_SIZE    = 32;
+                const int PARAM_SAVE_AREA_SIZE = 64;
+                int paramSaveArea = PARAM_SAVE_AREA_SIZE;
+                if (info.compArgsCount > 0 && lvaParameterStackSize > PARAM_SAVE_AREA_SIZE)
+                {
+                    paramSaveArea = lvaParameterStackSize;
+                }
+                lvaCachedGenericContextArgOffs = stkOffs + LINKAGE_AREA_SIZE + paramSaveArea;
+            }
+            stkOffs += TARGET_POINTER_SIZE;
+#else
             stkOffs -= TARGET_POINTER_SIZE;
             lvaCachedGenericContextArgOffs = stkOffs;
+#endif
         }
     }
 #ifndef JIT32_GCENCODER
@@ -5176,8 +5261,22 @@ void Compiler::lvaAssignVirtualFrameOffsetsToLocals()
         {
             // When "this" is also used as generic context arg.
             lvaIncrementFrameSize(TARGET_POINTER_SIZE);
+#ifdef TARGET_POWERPC64
+            {
+                const int LINKAGE_AREA_SIZE    = 32;
+                const int PARAM_SAVE_AREA_SIZE = 64;
+                int paramSaveArea = PARAM_SAVE_AREA_SIZE;
+                if (info.compArgsCount > 0 && lvaParameterStackSize > PARAM_SAVE_AREA_SIZE)
+                {
+                    paramSaveArea = lvaParameterStackSize;
+                }
+                lvaCachedGenericContextArgOffs = stkOffs + LINKAGE_AREA_SIZE + paramSaveArea;
+            }
+            stkOffs += TARGET_POINTER_SIZE;
+#else
             stkOffs -= TARGET_POINTER_SIZE;
             lvaCachedGenericContextArgOffs = stkOffs;
+#endif
         }
     }
 #endif
@@ -5284,6 +5383,13 @@ void Compiler::lvaAssignVirtualFrameOffsetsToLocals()
 
         for (lclNum = 0, varDsc = lvaTable; lclNum < lvaCount; lclNum++, varDsc++)
         {
+#ifdef TARGET_POWERPC64
+            if (lclNum <= 8 && varDsc->lvIsParam)
+            {
+                JITDUMP("[PPC64LE HFA DEBUG] Processing V%02u param in frame layout loop (lvOnFrame=%d, allocOrder=0x%x)\n",
+                        lclNum, varDsc->lvOnFrame, alloc_order[cur]);
+            }
+#endif
             /* Ignore field locals of the promotion type PROMOTION_TYPE_FIELD_DEPENDENT.
                In other words, we will not calculate the "base" address of the struct local if
                the promotion type is PROMOTION_TYPE_FIELD_DEPENDENT.
@@ -5515,14 +5621,22 @@ void Compiler::lvaAssignVirtualFrameOffsetsToLocals()
                     // when lvaDoneFrameLayout == FINAL_FRAME_LAYOUT
                     //
                     lvaIncrementFrameSize(TARGET_POINTER_SIZE);
+#ifdef TARGET_POWERPC64
+                    stkOffs += TARGET_POINTER_SIZE;
+#else
                     stkOffs -= TARGET_POINTER_SIZE;
+#endif
                 }
                 else
                 {
                     if (((stkOffs + preSpillSize) % (2 * TARGET_POINTER_SIZE)) != 0)
                     {
                         lvaIncrementFrameSize(TARGET_POINTER_SIZE);
+#ifdef TARGET_POWERPC64
+	                stkOffs += TARGET_POINTER_SIZE;
+#else
                         stkOffs -= TARGET_POINTER_SIZE;
+#endif
                     }
 
                     // We should now have a double-aligned (stkOffs+preSpillSize)
@@ -5586,7 +5700,11 @@ void Compiler::lvaAssignVirtualFrameOffsetsToLocals()
     if ((lvaGSSecurityCookie != BAD_VAR_NUM) && (lvaGetDesc(lvaGSSecurityCookie)->GetStackOffset() == stkOffs))
     {
         lvaIncrementFrameSize(TARGET_POINTER_SIZE);
+#ifdef TARGET_POWERPC64
+        stkOffs += TARGET_POINTER_SIZE;
+#else
         stkOffs -= TARGET_POINTER_SIZE;
+#endif
     }
 #endif
 
@@ -5598,7 +5716,11 @@ void Compiler::lvaAssignVirtualFrameOffsetsToLocals()
             // when lvaDoneFrameLayout == FINAL_FRAME_LAYOUT
             //
             lvaIncrementFrameSize(TARGET_POINTER_SIZE);
+#ifdef TARGET_POWERPC64
+            stkOffs += TARGET_POINTER_SIZE;
+#else
             stkOffs -= TARGET_POINTER_SIZE;
+#endif
 
             if (have_LclVarDoubleAlign)
             {
@@ -5610,7 +5732,11 @@ void Compiler::lvaAssignVirtualFrameOffsetsToLocals()
                 // be in the final layout.
                 //
                 lvaIncrementFrameSize(TARGET_POINTER_SIZE);
+#ifdef TARGET_POWERPC64
+                stkOffs += TARGET_POINTER_SIZE;
+#else
                 stkOffs -= TARGET_POINTER_SIZE;
+#endif
             }
         }
         else // FINAL_FRAME_LAYOUT
@@ -5618,7 +5744,11 @@ void Compiler::lvaAssignVirtualFrameOffsetsToLocals()
             if (((stkOffs + preSpillSize) % (2 * TARGET_POINTER_SIZE)) != 0)
             {
                 lvaIncrementFrameSize(TARGET_POINTER_SIZE);
+#ifdef TARGET_POWERPC64
+                stkOffs += TARGET_POINTER_SIZE;
+#else
                 stkOffs -= TARGET_POINTER_SIZE;
+#endif
             }
             // We should now have a double-aligned (stkOffs+preSpillSize)
             noway_assert(((stkOffs + preSpillSize) % (2 * TARGET_POINTER_SIZE)) == 0);
@@ -5626,6 +5756,9 @@ void Compiler::lvaAssignVirtualFrameOffsetsToLocals()
     }
 
 #if FEATURE_FIXED_OUT_ARGS
+#ifndef TARGET_POWERPC64
+    // For PPC64LE, the outgoing argument space is allocated earlier (before local variables)
+    // to prevent overlap with multireg-arg structs.
     if (lvaOutgoingArgSpaceSize > 0)
     {
 #if defined(TARGET_AMD64) && !defined(UNIX_AMD64_ABI) // No 4 slots for outgoing params on System V.
@@ -5640,6 +5773,7 @@ void Compiler::lvaAssignVirtualFrameOffsetsToLocals()
         stkOffs = lvaAllocLocalAndSetVirtualOffset(lvaOutgoingArgSpaceVar, lvaLclStackHomeSize(lvaOutgoingArgSpaceVar),
                                                    stkOffs);
     }
+#endif // !TARGET_POWERPC64
 #endif // FEATURE_FIXED_OUT_ARGS
 
 #if defined(TARGET_WASMARCH)
@@ -5684,6 +5818,9 @@ void Compiler::lvaAssignVirtualFrameOffsetsToLocals()
     pushedCount += 1; // pushed PC (return address)
 #endif
 
+#if defined(TARGET_POWERPC64)
+    noway_assert(compLclFrameSize + originalFrameSize == (unsigned)stkOffs);
+#else
     noway_assert(compLclFrameSize + originalFrameSize ==
                  (unsigned)-(stkOffs + (pushedCount * (int)TARGET_POINTER_SIZE)));
 
@@ -5855,14 +5992,38 @@ int Compiler::lvaAllocLocalAndSetVirtualOffset(unsigned lclNum, unsigned size, i
     //
     // TYP_SIMD structs locals have alignment preference given by getSIMDTypeAlignment() for
     // better performance.
+    
+#ifdef TARGET_POWERPC64
+    // PPC64LE: Skip 8-byte alignment for register parameters that don't need it
+    // Float and float-only HFA parameters can be 4-byte aligned for tight packing
+    // Double and double HFA parameters still need 8-byte alignment
+    bool skipAlignment = false;
+    if (lcl->lvIsParam && lcl->lvIsRegArg && (size < 8 || (size % 4 == 0 && size % 8 != 0)))
+    {
+        // Skip alignment for:
+        // - Parameters smaller than 8 bytes (floats, small structs)
+        // - Parameters with size that's a multiple of 4 but not 8 (float-only HFAs: 4, 12, 20, 28 bytes)
+        skipAlignment = true;
+        JITDUMP("[PPC64LE HFA DEBUG] Skipping 8-byte alignment for register parameter V%02u (size=%u, type=%s)\n",
+                lclNum, size, varTypeName(lcl->TypeGet()));
+    }
+    
+    if (!skipAlignment && (size >= 8) && ((lvaDoneFrameLayout != FINAL_FRAME_LAYOUT) || ((stkOffs % 8) != 0)
+#else
     if ((size >= 8) && ((lvaDoneFrameLayout != FINAL_FRAME_LAYOUT) || ((stkOffs % 8) != 0)
+#endif
 #if defined(FEATURE_SIMD) && ALIGN_SIMD_TYPES
                         || varTypeIsSIMD(lcl)
 #endif
                             ))
     {
         // Note that stack offsets are negative or equal to zero
+        // Exception: PPC64LE uses positive offsets (grows upward from frame pointer)
+#if defined(TARGET_POWERPC64)
+        assert(stkOffs >= 0);
+#else
         assert(stkOffs <= 0);
+#endif
 
         // alignment padding
         unsigned pad = 0;
@@ -5894,12 +6055,24 @@ int Compiler::lvaAllocLocalAndSetVirtualOffset(unsigned lclNum, unsigned size, i
             }
             else
             {
+#if defined(TARGET_POWERPC64)
+                // PPC64LE: positive offsets grow upward, so we subtract the remainder
+                pad = 8 - (stkOffs % 8); // +1 to +7 bytes
+#else
                 pad = 8 + (stkOffs % 8); // +1 to +7 bytes
+#endif
             }
         }
         // Will the pad ever be anything except 4? Do we put smaller-than-4-sized objects on the stack?
         lvaIncrementFrameSize(pad);
+#if defined(TARGET_POWERPC64)
+        // PPC64LE: positive offsets grow upward
+        JITDUMP("[PPC64LE HFA DEBUG] Adding %d bytes padding before V%02u (stkOffs was %d, now %d)\n",
+                pad, lclNum, stkOffs, stkOffs + pad);
+        stkOffs += pad;
+#else
         stkOffs -= pad;
+#endif
 
 #ifdef DEBUG
         if (verbose)
@@ -5916,8 +6089,27 @@ int Compiler::lvaAllocLocalAndSetVirtualOffset(unsigned lclNum, unsigned size, i
     /* Reserve space on the stack by bumping the frame size */
 
     lvaIncrementFrameSize(size);
+#if defined(TARGET_POWERPC64)
+    // PPC64LE ELFv2 ABI: Calculate offset using linkage area + parameter save area
+    const int LINKAGE_AREA_SIZE = 32;
+    const int PARAM_SAVE_AREA_SIZE = 64;
+    
+    int paramSaveArea = PARAM_SAVE_AREA_SIZE;
+    if (info.compArgsCount > 0 && lvaParameterStackSize > PARAM_SAVE_AREA_SIZE)
+    {
+        paramSaveArea = lvaParameterStackSize;
+    }
+    
+    int frameOffset = LINKAGE_AREA_SIZE + paramSaveArea;
+    int finalOffset = stkOffs + frameOffset;
+    lcl->SetStackOffset(finalOffset);
+    JITDUMP("[PPC64LE HFA DEBUG] V%02u assigned offset %d (stkOffs=%d, frameOffset=%d, size=%u)\n",
+            lclNum, finalOffset, stkOffs, frameOffset, size);
+    stkOffs += size;
+#else
     stkOffs -= size;
     lcl->SetStackOffset(stkOffs);
+#endif
 
 #ifdef DEBUG
     if (verbose)
@@ -6055,7 +6247,7 @@ void Compiler::lvaAlignFrame()
         lvaIncrementFrameSize(REGSIZE_BYTES);
     }
 
-#elif defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64)
+#elif defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined(TARGET_POWERPC64)
 
     // The stack on ARM64/LoongArch64 must be 16 byte aligned.
 
@@ -6271,14 +6463,23 @@ int Compiler::lvaAllocateTemps(int stkOffs, bool mustDoubleAlign)
             {
                 // Calculate 'pad' as the number of bytes to align up 'stkOffs' to be a multiple of TARGET_POINTER_SIZE
                 // In practice this is really just a fancy way of writing 4. (as all stack locations are at least 4-byte
-                // aligned). Note stkOffs is always negative, so (stkOffs % TARGET_POINTER_SIZE) yields a negative
-                // value.
+                // aligned). Note stkOffs is always negative (positive on PPC64LE), so (stkOffs % TARGET_POINTER_SIZE)
+                // yields a negative (positive on PPC64LE) value.
                 //
+#ifdef TARGET_POWERPC64
+                // PPC64LE: stkOffs grows upward (positive), so align upward.
+                int alignPad = (int)AlignmentPad((unsigned)stkOffs, TARGET_POINTER_SIZE);
+#else
                 int alignPad = (int)AlignmentPad((unsigned)-stkOffs, TARGET_POINTER_SIZE);
+#endif
 
                 spillTempSize += alignPad;
                 lvaIncrementFrameSize(alignPad);
+#ifdef TARGET_POWERPC64
+                stkOffs += alignPad;
+#else
                 stkOffs -= alignPad;
+#endif
 
                 noway_assert((stkOffs % TARGET_POINTER_SIZE) == 0);
             }
@@ -6292,7 +6493,11 @@ int Compiler::lvaAllocateTemps(int stkOffs, bool mustDoubleAlign)
                 {
                     spillTempSize += TARGET_POINTER_SIZE;
                     lvaIncrementFrameSize(TARGET_POINTER_SIZE);
+#ifdef TARGET_POWERPC64
+                    stkOffs += TARGET_POINTER_SIZE;
+#else
                     stkOffs -= TARGET_POINTER_SIZE;
+#endif
                 }
                 // We should now have a double-aligned (stkOffs+preSpillSize)
                 noway_assert(((stkOffs + preSpillSize) % (2 * TARGET_POINTER_SIZE)) == 0);
@@ -6300,8 +6505,28 @@ int Compiler::lvaAllocateTemps(int stkOffs, bool mustDoubleAlign)
 
             spillTempSize += size;
             lvaIncrementFrameSize(size);
+#ifdef TARGET_POWERPC64
+            // PPC64LE: embed the same LINKAGE_AREA + paramSave base that
+            // lvaAllocLocalAndSetVirtualOffset uses, so tdAdjustTempOffs(0)
+            // produces the correct absolute SP-relative offset.
+            // The offset must be the START of the slot (recorded before advancing
+            // stkOffs); otherwise the last temp lands one slot too high, on top of
+            // the first callee-saved register save slot.
+            {
+                const int LINKAGE_AREA_SIZE    = 32;
+                const int PARAM_SAVE_AREA_SIZE = 64;
+                int paramSaveArea = PARAM_SAVE_AREA_SIZE;
+                if (info.compArgsCount > 0 && lvaParameterStackSize > PARAM_SAVE_AREA_SIZE)
+                {
+                    paramSaveArea = lvaParameterStackSize;
+                }
+                temp->tdSetTempOffs(stkOffs + LINKAGE_AREA_SIZE + paramSaveArea);
+            }
+            stkOffs += size;
+#else
             stkOffs -= size;
             temp->tdSetTempOffs(stkOffs);
+#endif
         }
 #ifdef TARGET_ARM
         // Only required for the ARM platform that we have an accurate estimate for the spillTempSize
@@ -6313,7 +6538,11 @@ int Compiler::lvaAllocateTemps(int stkOffs, bool mustDoubleAlign)
         unsigned size = lvaGetMaxSpillTempSize();
 
         lvaIncrementFrameSize(size);
+#ifdef TARGET_POWERPC64
+        stkOffs += size;
+#else
         stkOffs -= size;
+#endif
     }
 
     return stkOffs;

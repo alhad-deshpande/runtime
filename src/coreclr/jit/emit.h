@@ -401,7 +401,15 @@ public:
 //  Since it is incorrect for us to be jumping across funclet prolog/epilogs
 //  we will use the following estimate as the maximum placeholder size.
 //
+#ifdef TARGET_POWERPC64
+// PPC64LE epilogs: 6 fixed instructions (24 bytes) + callee-saved registers
+// Callee-saved: R14-R31 (18 regs * 8 bytes) + F14-F31 (18 regs * 8 bytes)
+// Max estimate: 24 + 18*8 + 18*8 = 24 + 144 + 144 = 312 bytes
+// Use 320 for safety margin
+#define MAX_PLACEHOLDER_IG_SIZE 320
+#else
 #define MAX_PLACEHOLDER_IG_SIZE 256
+#endif
 
 #if defined(_MSC_VER) && defined(TARGET_ARM)
 #pragma pack(pop)
@@ -694,6 +702,9 @@ protected:
 #elif defined(TARGET_WASMARCH)
         static_assert(INS_count <= 512);
         instruction _idIns : 9;
+#elif defined(TARGET_POWERPC64)
+        static_assert_no_msg(INS_count <= 2048); // 11 bits allows up to 2048 instructions for ppc64le
+        instruction _idIns : 11; // Instruction opcode (11 bits = 2048 possible instructions)
 #else
         static_assert(INS_count <= 256);
         instruction _idIns : 8;
@@ -710,6 +721,9 @@ protected:
 #elif defined(TARGET_ARM64)
         static_assert(IF_COUNT <= 1024);
         insFormat _idInsFmt : 10;
+#elif defined(TARGET_POWERPC64)
+        static_assert_no_msg(IF_COUNT <= 1024); // 10 bits allows up to 1024 instruction formats for ppc64le
+        insFormat _idInsFmt : 10; // Instruction format (10 bits = 1024 possible formats)
 #else
         static_assert(IF_COUNT <= 256);
         insFormat _idInsFmt : 8;
@@ -779,7 +793,7 @@ protected:
         // loongarch64: 14 bits
         // risc-v:      14 bits
         // wasm:        17 bits (TODO-WASM-TP: shrink the format field)
-
+        // ppc64le:     21 bits
     private:
 #if defined(TARGET_XARCH)
         unsigned _idCodeSize : 4; // size of instruction in bytes. Max size of an Intel instruction is 15 bytes.
@@ -788,6 +802,9 @@ protected:
                                   // doesn't cross a byte boundary.
 #elif defined(TARGET_ARM64)
         opSize  _idOpSize : 3; // operand size: 0=1 , 1=2 , 2=4 , 3=8, 4=16
+        insOpts _idInsOpt : 6; // options for instructions
+#elif defined(TARGET_POWERPC64)
+        opSize  _idOpSize : 3; // operand size: 0=1, 1=2, 2=4, 3=8, 4=16
         insOpts _idInsOpt : 6; // options for instructions
 #elif defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64)
 /* _idOpSize defined below. */
@@ -828,6 +845,7 @@ protected:
         // loongarch64: 28 bits
         // risc-v:      28 bits
         // wasm:        23 bits (TODO-WASM-TP: remove the reg fields)
+        // ppc64le:     46 bits
 
         unsigned _idSmallDsc : 1; // is this a "small" descriptor?
         unsigned _idLargeCns : 1; // does a large constant     follow? (or if large call descriptor used)
@@ -897,6 +915,11 @@ protected:
         unsigned _idLclVar : 1; // access a local on stack.
 #endif
 
+#ifdef TARGET_POWERPC64
+        unsigned _idLclVar     : 1; // access a local on stack
+        unsigned _idLclVarPair : 1; // carries information for 2 GC lcl vars
+#endif
+
 #ifdef TARGET_RISCV64
         // TODO-RISCV64: maybe delete on future
         opSize   _idOpSize : 3; // operand size: 0=1 , 1=2 , 2=4 , 3=8, 4=16
@@ -921,6 +944,7 @@ protected:
         // loongarch64: 46 bits
         // risc-v:      46 bits
         // wasm:        31 bits
+	// ppc64le: 	56 bits
 
         //
         // How many bits have been used beyond the first 32?
@@ -937,6 +961,8 @@ protected:
 #define ID_EXTRA_BITFIELD_BITS (18)
 #elif defined(TARGET_AMD64)
 #define ID_EXTRA_BITFIELD_BITS (20)
+#elif defined(TARGET_POWERPC64)
+#define ID_EXTRA_BITFIELD_BITS (24) // TODO POWERPC64: check correct value.
 #elif defined(TARGET_WASMARCH)
 #define ID_EXTRA_BITFIELD_BITS (-1)
 #else
@@ -979,6 +1005,7 @@ protected:
         // loongarch64: 53/48 bits
         // risc-v:      53/48 bits
         // wasm:        38/33 bits (64-bit host)
+        // ppc64le:     63/58 bits
 
 #define ID_EXTRA_BITS (ID_EXTRA_RELOC_BITS + ID_EXTRA_BITFIELD_BITS + ID_EXTRA_PREV_OFFSET_BITS)
 
@@ -999,6 +1026,7 @@ protected:
         // loongarch64: 11/16 bits
         // risc-v:      11/16 bits
         // wasm:        26/31 bits (64-bit host)
+        // ppc64le:     2/7 bits
 
 #define ID_ADJ_SMALL_CNS (int)(1 << (ID_BIT_SMALL_CNS - 1))
 #define ID_CNT_SMALL_CNS (int)(1 << ID_BIT_SMALL_CNS)
@@ -1047,7 +1075,7 @@ protected:
             // TODO-Cleanup: We should really add a DEBUG-only tag to this union so we can add asserts
             // about reading what we think is here, to avoid unexpected corruption issues.
 
-#if !defined(TARGET_ARM64) && !defined(TARGET_LOONGARCH64)
+#if !defined(TARGET_ARM64) && !defined(TARGET_LOONGARCH64) && !defined(TARGET_POWERPC64)
             emitLclVarAddr iiaLclVar;
 #endif
             BasicBlock* iiaBBlabel;
@@ -1091,6 +1119,16 @@ protected:
             {
                 regNumber _idReg3 : REGNUM_BITS;
                 regNumber _idReg4 : REGNUM_BITS;
+            };
+#elif defined(TARGET_POWERPC64)
+            struct
+            {
+                // This 32-bit structure can pack with these unsigned bit fields
+                emitLclVarAddr iiaLclVar;
+                unsigned       _idRegBit : 1; // Reg3 is scaled by idOpSize bits
+                GCtype         _idGCref2 : 2;
+                regNumber      _idReg3 : REGNUM_BITS;
+                regNumber      _idReg4 : REGNUM_BITS;
             };
 #elif defined(TARGET_ARM64)
             struct
@@ -1232,7 +1270,17 @@ protected:
 
             return size;
         }
+#elif defined(TARGET_POWERPC64)
 
+        bool idIsEmptyAlign() const
+        {
+            return false;
+        }
+
+        unsigned idCodeSize() const
+        {
+            return 4; // All PowerPC instructions are 4 bytes
+        }
 #elif defined(TARGET_ARM)
 
         bool idInstrIsT1() const
@@ -1342,7 +1390,7 @@ protected:
 
 #endif
 
-#ifdef TARGET_ARM64
+#if defined(TARGET_ARM64) || defined(TARGET_POWERPC64)
         GCtype idGCrefReg2() const
         {
             assert(!idIsSmallDsc());
@@ -1692,7 +1740,50 @@ protected:
         }
 
 #endif // TARGET_RISCV64
+#ifdef TARGET_POWERPC64
+        bool idReg3Scaled() const
+        {
+            assert(!idIsSmallDsc());
+            return (idAddr()->_idRegBit == 1);
+        }
+        void idReg3Scaled(bool val)
+        {
+            assert(!idIsSmallDsc());
+            idAddr()->_idRegBit = val ? 1 : 0;
+        }
+        insOpts idInsOpt() const
+        {
+            return (insOpts)_idInsOpt;
+        }
+        void idInsOpt(insOpts opt)
+        {
+            _idInsOpt = opt;
+            assert(opt == _idInsOpt);
+        }
 
+        regNumber idReg3() const
+        {
+            assert(!idIsSmallDsc());
+            return idAddr()->_idReg3;
+        }
+        void idReg3(regNumber reg)
+        {
+            assert(!idIsSmallDsc());
+            idAddr()->_idReg3 = reg;
+            assert(reg == idAddr()->_idReg3);
+        }
+        regNumber idReg4() const
+        {
+            assert(!idIsSmallDsc());
+            return idAddr()->_idReg4;
+        }
+        void idReg4(regNumber reg)
+        {
+            assert(!idIsSmallDsc());
+            idAddr()->_idReg4 = reg;
+            assert(reg == idAddr()->_idReg4);
+        }
+#endif // TARGET_POWERPC64
         inline static bool fitsInSmallCns(cnsval_ssize_t val)
         {
             return ((val >= ID_MIN_SMALL_CNS) && (val <= ID_MAX_SMALL_CNS));
@@ -1949,6 +2040,25 @@ protected:
 #endif // TARGET_ARM64
 #endif // TARGET_ARMARCH
 
+#if defined(TARGET_POWERPC64)
+        bool idIsLclVar() const
+        {
+            return _idLclVar != 0;
+        }
+        void idSetIsLclVar()
+        {
+            _idLclVar = 1;
+        }
+        bool idIsLclVarPair() const
+        {
+            return _idLclVarPair != 0;
+        }
+        void idSetIsLclVarPair()
+        {
+            _idLclVarPair = 1;
+        }
+#endif // TARGET_POWERPC64
+
 #if defined(TARGET_ARM)
         bool idIsLclFPBase() const
         {
@@ -2190,6 +2300,24 @@ protected:
 #define PERFSCORE_LATENCY_WR_GENERAL       PERFSCORE_LATENCY_1C
 #define PERFSCORE_LATENCY_RD_WR_GENERAL    PERFSCORE_LATENCY_4C
 
+#elif defined(TARGET_POWERPC64)
+
+// a read,write or modify from stack location, possible def to use latency from L0 cache
+#define PERFSCORE_LATENCY_RD_STACK         PERFSCORE_LATENCY_3C
+#define PERFSCORE_LATENCY_WR_STACK         PERFSCORE_LATENCY_1C
+#define PERFSCORE_LATENCY_RD_WR_STACK      PERFSCORE_LATENCY_3C
+
+// a read, write or modify from constant location, possible def to use latency from L0 cache
+#define PERFSCORE_LATENCY_RD_CONST_ADDR    PERFSCORE_LATENCY_3C
+#define PERFSCORE_LATENCY_WR_CONST_ADDR    PERFSCORE_LATENCY_1C
+#define PERFSCORE_LATENCY_RD_WR_CONST_ADDR PERFSCORE_LATENCY_3C
+
+// a read, write or modify from memory location, possible def to use latency from L0 or L1 cache
+// plus an extra cost  (of 1.0) for a increased chance  of a cache miss
+#define PERFSCORE_LATENCY_RD_GENERAL       PERFSCORE_LATENCY_4C
+#define PERFSCORE_LATENCY_WR_GENERAL       PERFSCORE_LATENCY_1C
+#define PERFSCORE_LATENCY_RD_WR_GENERAL    PERFSCORE_LATENCY_4C
+
 #elif defined(TARGET_LOONGARCH64)
 // a read,write or modify from stack location, possible def to use latency from L0 cache
 #define PERFSCORE_LATENCY_RD_STACK         PERFSCORE_LATENCY_3C
@@ -2392,6 +2520,20 @@ protected:
         emitLclVarAddr iiaLclVar2;
     };
 
+    struct instrDescLclVarPairCns : instrDescCns // contains 2 gc vars to be tracked, with large cons
+    {
+        instrDescLclVarPairCns() = delete;
+
+        emitLclVarAddr iiaLclVar2;
+    };
+#endif
+#ifdef TARGET_POWERPC64
+    struct instrDescLclVarPair : instrDesc // contains 2 gc vars to be tracked
+    {
+	instrDescLclVarPair() = delete;
+
+        emitLclVarAddr iiaLclVar2;
+    };
     struct instrDescLclVarPairCns : instrDescCns // contains 2 gc vars to be tracked, with large cons
     {
         instrDescLclVarPairCns() = delete;
@@ -2920,7 +3062,6 @@ private:
     // instruction group depends on the instruction mix as well as DEBUG/non-DEBUG build type. See the
     // EMITTER_STATS output for various statistics related to this.
     //
-
 #if defined(TARGET_ARMARCH) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64)
 // ARM32/64, LoongArch and RISC-V can require a bigger prolog instruction group. One scenario
 // is where a function uses all the incoming integer and single-precision floating-point arguments,
@@ -2937,11 +3078,20 @@ private:
 #define SC_IG_BUFFER_NUM_SMALL_DESCS 0
 #define SC_IG_BUFFER_NUM_LARGE_DESCS 200
 
+#elif defined(TARGET_POWERPC64)
+// PPC64LE also needs a large prolog IG. Additionally, genZeroInitFrameUsingBlockInit
+// emits one std per 8 bytes of untracked locals — all as instrDescCns (24 bytes each,
+// since offsets exceed the small-constant range). For a method with ~2KB of untracked
+// locals plus ~50 other prolog instructions, we need roughly:
+//   50 (other prolog) + 256 (std instructions for 2048 bytes) = ~306 large descriptors.
+// Use 512 to give comfortable headroom without risk of overflow.
+#define SC_IG_BUFFER_NUM_SMALL_DESCS 0
+#define SC_IG_BUFFER_NUM_LARGE_DESCS 512
+
 #else
 #define SC_IG_BUFFER_NUM_SMALL_DESCS 14
 #define SC_IG_BUFFER_NUM_LARGE_DESCS 50
-#endif // !(TARGET_ARMARCH || TARGET_LOONGARCH64 || TARGET_RISCV64)
-
+#endif // !(TARGET_ARMARCH || TARGET_LOONGARCH64 || TARGET_RISCV64 || TARGET_POWERPC64)
     size_t emitIGbuffSize;
 
     insGroup* emitIGlist; // first  instruction group
@@ -3232,7 +3382,7 @@ private:
     void        emitPrintLabel(const insGroup* ig) const;
     const char* emitLabelString(const insGroup* ig) const;
 
-#if defined(TARGET_ARMARCH) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64)
+#if defined(TARGET_ARMARCH) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined(TARGET_POWERPC64)
 
     void emitGetInstrDescs(insGroup* ig, instrDesc** id, int* insCnt);
 
@@ -3246,7 +3396,7 @@ private:
 
     static void emitGenerateUnwindNop(instrDesc* id, void* context);
 
-#endif // TARGET_ARMARCH || TARGET_LOONGARCH64
+#endif // TARGET_ARMARCH || TARGET_LOONGARCH64 || TARGET_RISCV64 || TARGET_POWERPC64
 
 #if EMIT_BACKWARDS_NAVIGATION
     bool emitPrevID(insGroup*& ig, instrDesc*& id);
@@ -3320,7 +3470,30 @@ private:
         return result;
     }
 #endif // TARGET_ARM64
+#if defined(TARGET_POWERPC64)
+    instrDescLclVarPair* emitAllocInstrLclVarPair(emitAttr attr)
+    {
+#if EMITTER_STATS
+        emitTotalIDescLclVarPairCnt++;
+#endif // EMITTER_STATS
+        instrDescLclVarPair* result = (instrDescLclVarPair*)emitAllocAnyInstr(sizeof(instrDescLclVarPair), attr);
+        result->idSetIsLclVarPair();
+        return result;
+    }
 
+    instrDescLclVarPairCns* emitAllocInstrLclVarPairCns(emitAttr attr, cnsval_size_t cns)
+    {
+#if EMITTER_STATS
+        emitTotalIDescLclVarPairCnsCnt++;
+#endif // EMITTER_STATS
+        instrDescLclVarPairCns* result =
+            (instrDescLclVarPairCns*)emitAllocAnyInstr(sizeof(instrDescLclVarPairCns), attr);
+        result->idSetIsLargeCns();
+        result->idSetIsLclVarPair();
+        result->idcCnsVal = cns;
+        return result;
+    }
+#endif // TARGET_POWERPC64
     instrDescCns* emitAllocInstrCns(emitAttr attr)
     {
 #if EMITTER_STATS
@@ -3409,7 +3582,7 @@ private:
 #endif // TARGET_ARM
     instrDescJmp* emitNewInstrJmp();
 
-#if !defined(TARGET_ARM64)
+#if !defined(TARGET_ARM64) && !defined(TARGET_POWERPC64)
     instrDescLbl* emitNewInstrLbl();
 #else
     instrDesc* emitNewInstrLclVarPair(emitAttr attr, cnsval_ssize_t cns);
@@ -3428,6 +3601,36 @@ private:
     bool emitIsSmallInsDsc(instrDesc* id) const;
 
     size_t emitSizeOfInsDsc(instrDesc* id) const;
+
+#if defined(TARGET_POWERPC64)
+    // Describes which instrDesc subtype was allocated for an INS_addi instruction.
+    // Each emitter function that emits INS_addi calls a different allocator, so the
+    // concrete descriptor type cannot be recovered from the instruction opcode alone.
+    // This enum enumerates every possible allocation outcome; emitSizeOfInsDsc uses
+    // the flags that each allocator stamps onto the descriptor to pick the right case.
+    //
+    //  Caller                    Allocator                          Concrete type           Flags / fmt
+    //  ------------------------- ---------------------------------- ----------------------- -----------------------------------
+    //  emitIns_R_S               emitNewInstrLclVarPair (small cns) instrDescLclVarPair     idIsLclVarPair=1, idIsLargeCns=0
+    //  emitIns_R_S               emitNewInstrLclVarPair (large cns) instrDescLclVarPairCns  idIsLclVarPair=1, idIsLargeCns=1
+    //  emitIns_R_R_I             emitNewInstrSmall                  instrDesc (small)        idIsSmallDsc=1
+    //  emitIns_R_R_I             emitNewInstrCns (large cns)        instrDescCns             idIsLargeCns=1, idIsLclVarPair=0
+    //  emitIns_R_L (short)       emitNewInstrJmp                    instrDescJmp             fmt=IF_RI_1C  (bcl/mflr/addi)
+    //  emitIns_R_L (long-range)  emitNewInstrJmp                    instrDescJmp             fmt=IF_RI_1E  (bcl/mflr/addis/addi)
+    //  emitIns_R_R_C             emitNewInstrCns (cns=0, small)     instrDesc                fmt=IF_NONE
+    enum addiInsDscKind
+    {
+        ADDI_DSC_SMALL,             // emitIns_R_R_I  small imm  -> instrDesc (small)     idIsSmallDsc=1
+        ADDI_DSC_LCLVAR_PAIR,       // emitIns_R_S    small imm  -> instrDescLclVarPair   idIsLclVarPair=1, idIsLargeCns=0
+        ADDI_DSC_LCLVAR_PAIR_CNS,   // emitIns_R_S    large imm  -> instrDescLclVarPairCns idIsLclVarPair=1, idIsLargeCns=1
+        ADDI_DSC_CNS,               // emitIns_R_R_I  large imm  -> instrDescCns           idIsLargeCns=1, idIsLclVarPair=0
+        ADDI_DSC_JMP,               // emitIns_R_L (short)       -> instrDescJmp           fmt=IF_RI_1C (3-insn, ±32KB)
+        ADDI_DSC_JMP_LONG,          // emitIns_R_L (long-range)  -> instrDescJmp           fmt=IF_RI_1E (4-insn, full 32-bit)
+        ADDI_DSC_PLAIN,             // emitIns_R_R_C             -> instrDesc               fmt=IF_NONE
+    };
+
+    static addiInsDscKind addiClassifyInsDsc(const instrDesc* id);
+#endif // TARGET_POWERPC64
 
     /************************************************************************/
     /*        The following keeps track of stack-based GC values            */
@@ -4077,7 +4280,7 @@ inline emitter::instrDescAlign* emitter::emitNewInstrAlign()
 }
 #endif
 
-#if !defined(TARGET_ARM64)
+#if !defined(TARGET_ARM64) && !defined (TARGET_POWERPC64)
 inline emitter::instrDescLbl* emitter::emitNewInstrLbl()
 {
     return emitAllocInstrLbl();

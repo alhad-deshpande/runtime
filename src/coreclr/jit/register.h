@@ -15,6 +15,8 @@
 #include "registerriscv64.h"
 #elif defined(TARGET_WASMARCH)
 #include "registerwasm.h"
+#elif defined(TARGET_POWERPC64)
+#include "registerppc64le.h"
 #else
 #error Unsupported or unset target architecture
 #endif

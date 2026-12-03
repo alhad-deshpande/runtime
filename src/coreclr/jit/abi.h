@@ -351,6 +351,29 @@ public:
                                    WellKnownArg wellKnownParam);
 };
 
+class Ppc64leClassifier
+{
+    const ClassifierInfo& m_info;
+    RegisterQueue         m_intRegs;
+    RegisterQueue         m_floatRegs;
+    unsigned              m_stackArgSize = 0;
+    unsigned              m_argNum = 0;          // Track argument count (0, 1, 2, ...)
+    unsigned              m_numTotalSlots = 0;   // Track cumulative slot count (for offset calculation)
+
+public:
+    Ppc64leClassifier(const ClassifierInfo& info);
+
+    unsigned StackSize()
+    {
+	return m_stackArgSize;
+    }
+
+    ABIPassingInformation Classify(Compiler*    comp,
+				    var_types    type,
+				    ClassLayout* structLayout,
+				    WellKnownArg wellKnownParam);
+};
+
 #if defined(TARGET_X86)
 typedef X86Classifier PlatformClassifier;
 #elif defined(WINDOWS_AMD64_ABI)
@@ -367,6 +390,8 @@ typedef RiscV64Classifier PlatformClassifier;
 typedef LoongArch64Classifier PlatformClassifier;
 #elif defined(TARGET_WASMARCH)
 typedef WasmClassifier PlatformClassifier;
+#elif defined(TARGET_POWERPC64)
+typedef Ppc64leClassifier PlatformClassifier;
 #endif
 
 #ifdef SWIFT_SUPPORT

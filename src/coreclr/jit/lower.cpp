@@ -12176,7 +12176,7 @@ void Lowering::TransformUnusedIndirection(GenTreeIndir* ind, Compiler* m_compile
 
     ind->ChangeType(m_compiler->gtTypeForNullCheck(ind));
 
-#if defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined(TARGET_WASMARCH)
+#if defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined(TARGET_POWERPC64) || defined(TARGET_WASMARCH)
     bool useNullCheck = true;
 #elif defined(TARGET_ARM)
     bool useNullCheck = false;
@@ -12263,6 +12263,16 @@ void Lowering::LowerLclHeap(GenTree* node)
         }
     }
 #endif
+
+#ifdef TARGET_POWERPC64
+    // genLclHeap relocates the frame and then re-links the InlinedCallFrame by loading the Thread*
+    // from the P/Invoke frame-list-root local with emitIns_R_S, which requires a stack home.
+    if (comp->info.compLvFrameListRoot != BAD_VAR_NUM)
+    {
+        comp->lvaSetVarDoNotEnregister(comp->info.compLvFrameListRoot DEBUGARG(DoNotEnregisterReason::VMNeedsStackAddr));
+    }
+#endif // TARGET_POWERPC64
+
     ContainCheckLclHeap(node->AsOp());
 }
 

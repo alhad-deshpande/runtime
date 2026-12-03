@@ -212,11 +212,19 @@ const char* GenTree::OpStructName(genTreeOps op)
 
 /* GT_COUNT'th oper is overloaded as 'undefined oper', so allocate storage for GT_COUNT'th oper also */
 /* static */
+#ifdef TARGET_POWERPC64
+unsigned short GenTree::s_gtNodeSizes[GT_COUNT + 1];
+#else
 unsigned char GenTree::s_gtNodeSizes[GT_COUNT + 1];
+#endif
 
 #if NODEBASH_STATS || MEASURE_NODE_SIZE || COUNT_AST_OPERS
 
+#ifdef TARGET_POWERPC64
+unsigned short GenTree::s_gtTrueSizes[GT_COUNT + 1]{
+#else
 unsigned char GenTree::s_gtTrueSizes[GT_COUNT + 1]{
+#endif
 #define GTNODE(en, st, cm, ivn, ok) sizeof(st),
 #include "gtlist.h"
 };
@@ -5921,6 +5929,27 @@ bool Compiler::gtMarkAddrMode(GenTree* addr, int* pCostEx, int* pCostSz, var_typ
                 addrModeCostSz += 4;
             }
         }
+#elif defined(TARGET_POWERPC64)
+        if (base)
+        {
+            addrModeCostEx += base->GetCostEx();
+            addrModeCostSz += base->GetCostSz();
+        }
+
+        if (idx)
+        {
+            addrModeCostEx += idx->GetCostEx();
+            addrModeCostSz += idx->GetCostSz();
+        }
+
+        if (cns != 0)
+        {
+            if (cns >= (4096 * genTypeSize(type)))
+            {
+                addrModeCostEx += 1;
+                addrModeCostSz += 4;
+            }
+        }
 #elif defined(TARGET_WASMARCH)
         // Only "base + cns" is an addressing mode on Wasm. The constant folds into the memarg, which grows by
         // the size of its ULEB encoding.
@@ -6404,6 +6433,17 @@ unsigned Compiler::gtSetEvalOrder(GenTree* tree)
                 }
                 goto COMMON_CNS;
             }
+#elif defined(TARGET_POWERPC64)
+            case GT_CNS_STR:
+                costEx = IND_COST_EX + 2;
+                costSz = 4;
+                goto COMMON_CNS;
+
+            case GT_CNS_LNG:
+            case GT_CNS_INT:
+                costEx = 1;
+                costSz = 4;
+                goto COMMON_CNS;
 #elif defined(TARGET_WASMARCH)
             case GT_CNS_STR:
                 costEx = IND_COST_EX + 2;
@@ -6493,6 +6533,10 @@ unsigned Compiler::gtSetEvalOrder(GenTree* tree)
                 costSz = 8;
 #elif defined(TARGET_RISCV64)
                 // TODO-RISCV64-CQ: tune the costs.
+                costEx = 2;
+                costSz = 8;
+#elif defined(TARGET_POWERPC64)
+                // TODO-POWERPC64-CQ: tune the costs.
                 costEx = 2;
                 costSz = 8;
 #elif defined(TARGET_WASMARCH)
@@ -7064,6 +7108,14 @@ unsigned Compiler::gtSetEvalOrder(GenTree* tree)
                     // TODO-RISCV64-CQ: tune the costs.
                     costEx = 1;
                     costSz = 4;
+#elif defined(TARGET_POWERPC64)
+                    costEx = 1;
+                    costSz = 2;
+                    if (isflt || varTypeIsFloating(op1->TypeGet()))
+                    {
+                        costEx = 2;
+                        costSz = 4;
+                    }
 #elif defined(TARGET_WASMARCH)
                     // TODO-WASM: Determine if we need a better costing model for casts.
                     // Some operations may use 2-byte opcodes, and some operations may need
@@ -35280,6 +35332,38 @@ void ReturnTypeDesc::InitializeStructReturnType(Compiler*                comp,
                 m_fieldOffset[1] = TARGET_POINTER_SIZE;
             }
 
+#elif defined(TARGET_POWERPC64)
+
+            // PPC64LE ELFv2 ABI: HFA struct returned in float registers (f1-f8),
+            // non-HFA struct returned in integer registers (up to 16 bytes in r3-r4).
+            var_types ppc64leHfaType  = TYP_UNDEF;
+            unsigned  ppc64leHfaSlots = 0;
+            if ((callConv != CorInfoCallConvExtension::Managed) &&
+                IsPpc64leHfaLikeStruct(comp, retClsHnd, &ppc64leHfaType, &ppc64leHfaSlots) &&
+                (ppc64leHfaSlots <= MAX_RET_REG_COUNT))
+            {
+                comp->compFloatingPointUsed = true;
+                for (unsigned i = 0; i < ppc64leHfaSlots; ++i)
+                {
+                    m_regType[i]     = ppc64leHfaType;
+                    m_fieldOffset[i] = i * genTypeSize(ppc64leHfaType);
+                }
+            }
+            else
+            {
+                assert(structSize <= (2 * TARGET_POINTER_SIZE));
+                // getClassGClayout writes one byte per pointer-sized slot, so only call it here where the
+                // struct is at most 2 slots (an HFA such as Point4<double> would overflow gcPtrs[2]).
+                BYTE gcPtrs[2] = {TYPE_GC_NONE, TYPE_GC_NONE};
+                comp->info.compCompHnd->getClassGClayout(retClsHnd, &gcPtrs[0]);
+                for (unsigned i = 0; i < 2; ++i)
+                {
+                    m_regType[i] = comp->getJitGCType(gcPtrs[i]);
+                }
+                m_fieldOffset[0] = 0;
+                m_fieldOffset[1] = TARGET_POINTER_SIZE;
+            }
+
 #elif defined(TARGET_X86)
 
             // an 8-byte struct returned using two registers
@@ -35617,6 +35701,20 @@ regNumber ReturnTypeDesc::GetABIReturnReg(unsigned idx, CorInfoCallConvExtension
             assert(varTypeUsesFloatReg(regType));
             resultReg = varTypeIsIntegralOrI(GetReturnRegType(0)) ? REG_FLOATRET : REG_FLOATRET_1; // FA0 or FA1
         }
+    }
+#elif defined(TARGET_POWERPC64)
+    var_types regType = GetReturnRegType(idx);
+    // For PPC64LE, non-HFA structs up to 16 bytes are returned in GPRs (r3-r4),
+    // HFA structs are returned in FPRs (f1-f8).
+    if (!varTypeUsesFloatReg(regType))
+    {
+        noway_assert(idx < 2);                              // Up to 2 return registers for 16-byte structs
+        resultReg = (idx == 0) ? REG_INTRET : REG_INTRET_1; // R3 or R4
+    }
+    else
+    {
+        noway_assert(idx < MAX_RET_REG_COUNT);
+        resultReg = (regNumber)((unsigned)REG_FLOATRET + idx); // F1..F8
     }
 #endif
 

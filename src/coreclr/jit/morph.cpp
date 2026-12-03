@@ -2303,6 +2303,12 @@ bool Compiler::fgTryMorphStructArg(CallArg* arg)
     bool isSplit = arg->AbiInfo.IsSplitAcrossRegistersAndStack();
 #ifdef TARGET_ARM
     if ((isSplit && (arg->AbiInfo.CountRegsAndStackSlots() > 4)) || (!isSplit && arg->AbiInfo.HasAnyStackSegment()))
+#elif defined(TARGET_POWERPC64)
+    var_types ppc64leHfaType  = TYP_UNDEF;
+    unsigned  ppc64leHfaSlots = 0;
+    bool      isPpc64leHfa    = (arg->GetSignatureClassHandle() != NO_CLASS_HANDLE) &&
+                         IsPpc64leHfaLikeStruct(this, arg->GetSignatureClassHandle(), &ppc64leHfaType, &ppc64leHfaSlots);
+    if ((isSplit && !isPpc64leHfa) || !arg->AbiInfo.HasAnyRegisterSegment())
 #else
     if (!arg->AbiInfo.HasAnyRegisterSegment())
 #endif
@@ -2563,6 +2569,22 @@ bool Compiler::fgTryMorphStructArg(CallArg* arg)
 
         newArg = new (this, GT_FIELD_LIST) GenTreeFieldList();
 
+#if defined(TARGET_POWERPC64)
+        // Check if this is an HFA struct - if so, all fields should use the HFA element type
+        // This applies to all HFA structs regardless of whether they're passed in registers or on stack
+        var_types hfaElementType = TYP_UNDEF;
+        if (layout != nullptr)
+        {
+            CORINFO_CLASS_HANDLE classHnd = layout->GetClassHandle();
+            var_types            hfaType;
+            unsigned             hfaSlots;
+            if (IsPpc64leHfaLikeStruct(this, classHnd, &hfaType, &hfaSlots))
+            {
+                hfaElementType = hfaType;
+            }
+        }
+#endif
+
         for (const ABIPassingSegment& seg : arg->AbiInfo.Segments())
         {
             if (seg.IsPassedInRegister())
@@ -2574,6 +2596,28 @@ bool Compiler::fgTryMorphStructArg(CallArg* arg)
             }
             else
             {
+#if defined(TARGET_POWERPC64)
+                // For HFA structs on PPC64LE, stack segments should also use the HFA element type
+                if (hfaElementType != TYP_UNDEF)
+                {
+                    unsigned fieldSize = (hfaElementType == TYP_FLOAT) ? 4 : 8;
+                    for (unsigned slotOffset = 0; slotOffset < seg.Size; slotOffset += fieldSize)
+                    {
+                        unsigned layoutOffset = seg.Offset + slotOffset;
+                        GenTree* access       = createSlotAccess(layoutOffset, hfaElementType);
+                        newArg->AsFieldList()->AddField(this, access, layoutOffset, access->TypeGet());
+                    }
+                }
+                else
+                {
+                    for (unsigned slotOffset = 0; slotOffset < seg.Size; slotOffset += TARGET_POINTER_SIZE)
+                    {
+                        unsigned layoutOffset = seg.Offset + slotOffset;
+                        GenTree* access       = createSlotAccess(layoutOffset, TYP_UNDEF);
+                        newArg->AsFieldList()->AddField(this, access, layoutOffset, access->TypeGet());
+                    }
+                }
+#else
                 for (unsigned slotOffset = 0; slotOffset < seg.Size; slotOffset += TARGET_POINTER_SIZE)
                 {
                     unsigned layoutOffset = seg.Offset + slotOffset;
@@ -2581,6 +2625,7 @@ bool Compiler::fgTryMorphStructArg(CallArg* arg)
 
                     newArg->AsFieldList()->AddField(this, access, layoutOffset, access->TypeGet());
                 }
+#endif // TARGET_POWERPC64
             }
         }
 
@@ -8073,12 +8118,12 @@ DONE_MORPHING_CHILDREN:
 
         case GT_DIV:
         case GT_UDIV:
-#if defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64)
+#if defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined(TARGET_POWERPC64)
         case GT_MOD:
         case GT_UMOD:
-#endif // TARGET_LOONGARCH64 || TARGET_RISCV64
+#endif // TARGET_LOONGARCH64 || TARGET_RISCV64 || TARGET_POWERPC64
         {
-#if defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64)
+#if defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined(TARGET_POWERPC64)
             if (!varTypeIsFloating(tree->gtType))
             {
                 ExceptionSetFlags exSetFlags = tree->OperExceptions(this);
@@ -8096,7 +8141,7 @@ DONE_MORPHING_CHILDREN:
                     tree->gtFlags |= GTF_DIV_MOD_NO_BY_ZERO;
                 }
             }
-#endif // TARGET_ARM64 || TARGET_LOONGARCH64 || TARGET_RISCV64
+#endif // TARGET_ARM64 || TARGET_LOONGARCH64 || TARGET_RISCV64 || TARGET_POWERPC64
 
             if (opts.OptimizationDisabled())
             {

@@ -88,6 +88,8 @@ const char* CodeGen::genInsName(instruction ins)
 #elif defined(TARGET_WASMARCH)
         #define INST(id, nm, info, fmt, opcode         ) nm,
         #define INST2(id, nm, info, fmt, prefix, opcode) nm,
+#elif defined(TARGET_POWERPC64) //TODO POWERPC64
+	#define INST(id, nm, ldst, fmt, e1 ) nm,
         #include "instrs.h"
 
 #else
@@ -2174,6 +2176,29 @@ instruction CodeGenInterface::ins_Load(var_types srcType, bool aligned /*=false*
         {
             ins = INS_ld; // default ld.
         }
+#elif defined(TARGET_POWERPC64)
+	if (varTypeIsByte(srcType))
+        {
+                ins = INS_lbz;
+        }
+        else if (varTypeIsShort(srcType))
+        {
+            if (varTypeIsUnsigned(srcType))
+                ins = INS_lhz;
+            else
+                ins = INS_lha;
+        }
+        else if (TYP_INT == srcType)
+        {
+            if (varTypeIsUnsigned(srcType))
+                ins = INS_lwz;
+            else
+                ins = INS_lwa;
+        }
+        else
+        {
+            ins = INS_ld;
+        }
 #else
         NYI("ins_Load");
 #endif
@@ -2245,6 +2270,18 @@ instruction CodeGenInterface::ins_Load(var_types srcType, bool aligned /*=false*
         assert(srcType == TYP_FLOAT);
         return INS_flw;
     }
+#elif defined(TARGET_POWERPC64)
+    assert(!varTypeIsSIMD(srcType));
+
+    if (srcType == TYP_DOUBLE)
+    {
+        return INS_lfd;
+    }
+    else
+    {
+        assert(srcType == TYP_FLOAT);
+        return INS_lfs;
+    }
 #else
     NYI("ins_Load");
     return INS_none;
@@ -2265,7 +2302,7 @@ instruction CodeGen::ins_Copy(var_types dstType)
 
     if (varTypeUsesIntReg(dstType))
     {
-#if defined(TARGET_XARCH) || defined(TARGET_ARMARCH) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64)
+#if defined(TARGET_XARCH) || defined(TARGET_ARMARCH) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined(TARGET_POWERPC64)
         return INS_mov;
 #else
         NYI("ins_Copy");
@@ -2324,6 +2361,11 @@ instruction CodeGen::ins_Copy(var_types dstType)
         assert(dstType == TYP_FLOAT);
         return INS_fsgnj_s;
     }
+#elif defined(TARGET_POWERPC64)
+    assert(!varTypeIsSIMD(dstType));
+    // PowerPC uses fmr (Floating Move Register) for both float and double
+    // The instruction works on the full 64-bit FP register
+    return INS_fmr;
 #else
     NYI("ins_Copy");
     return INS_none;
@@ -2535,6 +2577,15 @@ instruction CodeGenInterface::ins_Store(var_types dstType, bool aligned /*=false
             ins = INS_sw;
         else
             ins = INS_sd;
+#elif defined(TARGET_POWERPC64)
+        if (varTypeIsByte(dstType))
+            ins = INS_stb;
+        else if (varTypeIsShort(dstType))
+            ins = INS_sth;
+        else if (TYP_INT == dstType)
+            ins = INS_stw;
+        else
+            ins = INS_std;
 #else
         NYI("ins_Store");
 #endif
@@ -2604,6 +2655,18 @@ instruction CodeGenInterface::ins_Store(var_types dstType, bool aligned /*=false
     {
         assert(dstType == TYP_FLOAT);
         return INS_fsw;
+    }
+#elif defined(TARGET_POWERPC64)
+    assert(!varTypeIsSIMD(dstType));
+
+    if (dstType == TYP_DOUBLE)
+    {
+        return INS_stfd;
+    }
+    else
+    {
+        assert(dstType == TYP_FLOAT);
+        return INS_stfs;
     }
 #else
     NYI("ins_Store");
@@ -2958,6 +3021,9 @@ void CodeGen::instGen_Set_Reg_To_Zero(emitAttr size, regNumber reg, insFlags fla
     GetEmitter()->emitIns_R_R_I(INS_ori, size, reg, REG_R0, 0);
 #elif defined(TARGET_RISCV64)
     GetEmitter()->emitIns_R_R_I(INS_addi, size, reg, REG_R0, 0);
+#elif defined(TARGET_POWERPC64)
+    // li reg, 0 - Load immediate zero into register
+    GetEmitter()->emitIns_R_I(INS_li, size, reg, 0, INS_OPTS_NONE, INS_SCALABLE_OPTS_NONE);
 #else
 #error "Unknown TARGET"
 #endif

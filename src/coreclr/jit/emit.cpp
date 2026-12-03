@@ -2978,7 +2978,7 @@ const char* emitter::emitLabelString(const insGroup* ig) const
     return retbuf;
 }
 
-#if defined(TARGET_ARMARCH) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64)
+#if defined(TARGET_ARMARCH) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined(TARGET_POWERPC64)
 
 // Does the argument location point to an IG at the end of a function or funclet?
 // We can ignore the codePos part of the location, since it doesn't affect the
@@ -3374,7 +3374,7 @@ void emitter::emitUnwindNopPadding(emitLocation* locFrom, Compiler* comp)
     emitWalkIDs(locFrom, emitGenerateUnwindNop, comp);
 }
 
-#endif // TARGET_ARMARCH || TARGET_LOONGARCH64 || TARGET_RISCV64
+#endif // TARGET_ARMARCH || TARGET_LOONGARCH64 || TARGET_RISCV64 || TARGET_POWERPC64
 
 #if EMIT_BACKWARDS_NAVIGATION
 
@@ -3655,6 +3655,10 @@ emitter::instrDesc* emitter::emitNewInstrCallInd(int              argCnt,
     emitAttr retSize = (retSizeIn != EA_UNKNOWN) ? retSizeIn : EA_PTRSIZE;
 
     bool gcRefRegsInScratch = ((gcrefRegs & RBM_CALLEE_TRASH) != 0);
+#ifdef TARGET_POWERPC64
+    // The small descriptor can only encode r14..r27; use the large descriptor if r28..r30 hold GC refs.
+    gcRefRegsInScratch = gcRefRegsInScratch || ((gcrefRegs & (RBM_R28 | RBM_R29 | RBM_R30)) != 0);
+#endif
 
     // Allocate a larger descriptor if any GC values need to be saved
     // or if we have an absurd number of arguments or a large address
@@ -3750,6 +3754,10 @@ emitter::instrDesc* emitter::emitNewInstrCallDir(int              argCnt,
     // register (RDX) is a GCRef or ByRef pointer.
 
     bool gcRefRegsInScratch = ((gcrefRegs & RBM_CALLEE_TRASH) != 0);
+#ifdef TARGET_POWERPC64
+    // The small descriptor can only encode r14..r27; use the large descriptor if r28..r30 hold GC refs.
+    gcRefRegsInScratch = gcRefRegsInScratch || ((gcrefRegs & (RBM_R28 | RBM_R29 | RBM_R30)) != 0);
+#endif
 
     if (!VarSetOps::IsEmpty(m_compiler, GCvars) || // any frame GCvars live
         gcRefRegsInScratch ||                      // any register gc refs live in scratch regs
@@ -3884,6 +3892,9 @@ const size_t basicIndent     = 7;
 const size_t hexEncodingSize = 13;
 #elif defined(TARGET_ARM64)
 const size_t basicIndent     = 12;
+const size_t hexEncodingSize = 19;
+#elif defined(TARGET_POWERPC64)
+const size_t basicIndent     = 12; //TODO POWERPC64
 const size_t hexEncodingSize = 19;
 #elif defined(TARGET_ARM)
 const size_t basicIndent     = 12;
@@ -4904,7 +4915,7 @@ void emitter::emitRemoveJumpToNextInst()
  *  LoongArch64 has an individual implementation for emitJumpDistBind().
  */
 
-#if !defined(TARGET_LOONGARCH64)
+#if !defined(TARGET_LOONGARCH64) && !defined(TARGET_POWERPC64)
 void emitter::emitJumpDistBind()
 {
 #ifdef DEBUG
@@ -5536,6 +5547,11 @@ AGAIN:
 #elif defined(TARGET_WASMARCH)
         // We should never call emitJumpDistBind() for wasm, as wasm has no variable-length jumps.
         unreached();
+#elif defined(TARGET_POWERPC64)
+	// TODO POWERPC64
+        // The size of IF_LARGEJMP/IF_LARGEADR/IF_LARGELDC are 8 or 12.
+        // All other code size is 4.
+        assert((sizeDif == 4) || (sizeDif == 8));
 #else
 #error Unsupported or unset target architecture
 #endif
@@ -7678,6 +7694,10 @@ unsigned emitter::emitEndCodeGen(Compiler*             comp,
                     *(short int*)(adr + writeableOffset) -= (short)adj;
 #elif defined(TARGET_ARM64)
                     emitOutputLJ(NULL, adr, jmp);
+#elif defined(TARGET_POWERPC64)
+		    //assert(!jmp->idAddr()->iiaHasInstrCount());
+                    //emitOutputLJ(NULL, adr, jmp);
+		    _ASSERTE(!"NYI POWERPC64");
 #elif defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64)
                     // For LoongArch64 and RiscV64 `emitFwdJumps` is always false.
                     unreached();
@@ -7699,6 +7719,10 @@ unsigned emitter::emitEndCodeGen(Compiler*             comp,
                     unreached();
 #elif defined(TARGET_WASMARCH)
                     unreached();
+#elif defined(TARGET_POWERPC64)
+		    _ASSERTE(!"NYI POWERPC64");
+		    //assert(!jmp->idAddr()->iiaHasInstrCount());
+                    //emitOutputLJ(NULL, adr, jmp);
 #else
 #error Unsupported or unset target architecture
 #endif

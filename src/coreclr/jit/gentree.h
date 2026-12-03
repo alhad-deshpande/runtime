@@ -2029,10 +2029,18 @@ public:
     unsigned GetScaledIndex();
 
 public:
+#ifdef TARGET_POWERPC64
+    // Node sizes can exceed 255 bytes (e.g. GenTreeCall with a large ReturnTypeDesc), so don't use a byte.
+    static unsigned short s_gtNodeSizes[];
+#if NODEBASH_STATS || MEASURE_NODE_SIZE || COUNT_AST_OPERS
+    static unsigned short s_gtTrueSizes[];
+#endif
+#else
     static unsigned char s_gtNodeSizes[];
 #if NODEBASH_STATS || MEASURE_NODE_SIZE || COUNT_AST_OPERS
     static unsigned char s_gtTrueSizes[];
 #endif
+#endif // TARGET_POWERPC64
 #if COUNT_AST_OPERS
     static unsigned s_gtNodeCounts[];
 #endif
@@ -3864,10 +3872,17 @@ public:
 //
 // GTF_SPILL or GTF_SPILLED flag on a multi-reg node indicates that one or
 // more of its result regs are in that state.  The spill flags of each register
-// are stored here. We only need 2 bits per returned register,
-// so this is treated as a 2-bit array. No architecture needs more than 8 bits.
+// are stored here. We need 2 bits per register, packed into an integer.
 //
+// On PPC64LE, MAX_MULTIREG_COUNT is 13 (HFA args use up to f1-f13), so we need
+// 13*2 = 26 bits -- a uint32_t. All other targets have MAX_MULTIREG_COUNT <= 4
+// and fit in an unsigned char.
+//
+#ifdef TARGET_POWERPC64
+typedef uint32_t MultiRegSpillFlags;
+#else
 typedef unsigned char MultiRegSpillFlags;
+#endif
 static const unsigned PACKED_GTF_SPILL   = 1;
 static const unsigned PACKED_GTF_SPILLED = 2;
 
@@ -3883,7 +3898,7 @@ static const unsigned PACKED_GTF_SPILLED = 2;
 //
 inline GenTreeFlags GetMultiRegSpillFlagsByIdx(MultiRegSpillFlags flags, unsigned idx)
 {
-    static_assert(MAX_MULTIREG_COUNT * 2 <= sizeof(unsigned char) * BITS_PER_BYTE);
+    static_assert(MAX_MULTIREG_COUNT * 2 <= sizeof(MultiRegSpillFlags) * BITS_PER_BYTE);
     assert(idx < MAX_MULTIREG_COUNT);
 
     unsigned     bits       = flags >> (idx * 2); // It doesn't matter that we possibly leave other high bits here.
@@ -3915,7 +3930,7 @@ inline GenTreeFlags GetMultiRegSpillFlagsByIdx(MultiRegSpillFlags flags, unsigne
 //
 inline MultiRegSpillFlags SetMultiRegSpillFlagsByIdx(MultiRegSpillFlags oldFlags, GenTreeFlags flagsToSet, unsigned idx)
 {
-    static_assert(MAX_MULTIREG_COUNT * 2 <= sizeof(unsigned char) * BITS_PER_BYTE);
+    static_assert(MAX_MULTIREG_COUNT * 2 <= sizeof(MultiRegSpillFlags) * BITS_PER_BYTE);
     assert(idx < MAX_MULTIREG_COUNT);
 
     MultiRegSpillFlags newFlags = oldFlags;
@@ -3932,7 +3947,13 @@ inline MultiRegSpillFlags SetMultiRegSpillFlagsByIdx(MultiRegSpillFlags oldFlags
     const unsigned char packedFlags = PACKED_GTF_SPILL | PACKED_GTF_SPILLED;
 
     // Clear anything that was already there by masking out the bits before 'or'ing in what we want there.
+    // On PPC64LE, MultiRegSpillFlags is uint32_t (13 regs * 2 bits = 26 bits), so cast to that width
+    // to avoid truncation. On all other targets the unsigned char cast is unchanged.
+#ifdef TARGET_POWERPC64
+    newFlags = (uint32_t)((newFlags & ~((unsigned)packedFlags << (idx * 2))) | (bits << (idx * 2)));
+#else
     newFlags = (unsigned char)((newFlags & ~(packedFlags << (idx * 2))) | (bits << (idx * 2)));
+#endif
     return newFlags;
 }
 
@@ -3941,8 +3962,17 @@ inline MultiRegSpillFlags SetMultiRegSpillFlagsByIdx(MultiRegSpillFlags oldFlags
 struct GenTreeLclVar : public GenTreeLclVarCommon
 {
 private:
+    // GenTreeLclVar is a SMALL node used only for local variable loads/stores and
+    // multi-reg return values.  On PPC64LE, MAX_MULTIREG_COUNT is 13 (to cover HFA
+    // args), but a local-var node never holds more than MAX_RET_REG_COUNT (8) result
+    // registers.  Use MAX_RET_REG_COUNT here so the struct stays within TREE_NODE_SZ_SMALL.
+#ifdef TARGET_POWERPC64
+    regNumberSmall     gtOtherReg[MAX_RET_REG_COUNT - 1];
+    uint16_t           gtSpillFlags; // MAX_RET_REG_COUNT(8) * 2 bits = 16 bits
+#else
     regNumberSmall     gtOtherReg[MAX_MULTIREG_COUNT - 1];
     MultiRegSpillFlags gtSpillFlags;
+#endif
 
 public:
     INDEBUG(IL_OFFSET gtLclILoffs = BAD_IL_OFFSET;) // instr offset of ref (only for JIT dumps)
@@ -3964,13 +3994,21 @@ public:
 
     regNumber GetRegNumByIdx(int regIndex) const
     {
+#ifdef TARGET_POWERPC64
+        assert(regIndex < MAX_RET_REG_COUNT);
+#else
         assert(regIndex < MAX_MULTIREG_COUNT);
+#endif
         return (regIndex == 0) ? GetRegNum() : (regNumber)gtOtherReg[regIndex - 1];
     }
 
     void SetRegNumByIdx(regNumber reg, int regIndex)
     {
+#ifdef TARGET_POWERPC64
+        assert(regIndex < MAX_RET_REG_COUNT);
+#else
         assert(regIndex < MAX_MULTIREG_COUNT);
+#endif
         if (regIndex == 0)
         {
             SetRegNum(reg);
@@ -3983,11 +4021,17 @@ public:
 
     GenTreeFlags GetRegSpillFlagByIdx(unsigned idx) const
     {
+#ifdef TARGET_POWERPC64
+        assert(idx < MAX_RET_REG_COUNT);
+#endif
         return GetMultiRegSpillFlagsByIdx(gtSpillFlags, idx);
     }
 
     void SetRegSpillFlagByIdx(GenTreeFlags flags, unsigned idx)
     {
+#ifdef TARGET_POWERPC64
+        assert(idx < MAX_RET_REG_COUNT);
+#endif
         gtSpillFlags = SetMultiRegSpillFlagsByIdx(gtSpillFlags, flags, idx);
     }
 
@@ -4556,7 +4600,7 @@ struct ReturnTypeDesc
 private:
     var_types m_regType[MAX_RET_REG_COUNT];
 
-#if defined(TARGET_RISCV64) || defined(TARGET_LOONGARCH64)
+#if defined(TARGET_RISCV64) || defined(TARGET_LOONGARCH64) || defined(TARGET_POWERPC64)
     // Structs according to hardware floating-point calling convention are passed as two logical fields, each in
     // separate register, disregarding struct layout such as packing, custom alignment, padding with empty structs, etc.
     // We need size (can be derived from m_regType) & offset of each field for memory load/stores
@@ -4594,7 +4638,7 @@ public:
         for (unsigned i = 0; i < MAX_RET_REG_COUNT; ++i)
         {
             m_regType[i] = TYP_UNKNOWN;
-#if defined(TARGET_RISCV64) || defined(TARGET_LOONGARCH64)
+#if defined(TARGET_RISCV64) || defined(TARGET_LOONGARCH64) || defined(TARGET_POWERPC64)
             m_fieldOffset[i] = 0;
 #endif
         }
@@ -4699,7 +4743,7 @@ public:
     {
         assert(!IsMultiRegRetType());
         assert(m_regType[0] != TYP_UNKNOWN);
-#if defined(TARGET_RISCV64) || defined(TARGET_LOONGARCH64)
+#if defined(TARGET_RISCV64) || defined(TARGET_LOONGARCH64) || defined(TARGET_POWERPC64)
         return m_fieldOffset[0];
 #else
         return 0;

@@ -81,6 +81,11 @@ enum instruction : uint32_t
     #define INST2(id, nm, info, fmt, prefix, opcode) INS_##id,
     #include "instrs.h"
 
+#elif defined(TARGET_POWERPC64)
+    #define INST(id, nm, ldst, fmt, e1 ) INS_##id,
+    #include "instrs.h"
+
+    INS_lea,   // Not a real instruction. It is used for load the address of stack locals
 #else
 #error Unsupported target architecture
 #endif
@@ -333,7 +338,7 @@ enum insOpts: unsigned
 
 };
 
-#elif defined(TARGET_ARM) || defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined(TARGET_WASMARCH)
+#elif defined(TARGET_ARM) || defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined(TARGET_WASMARCH) || defined(TARGET_POWERPC64)
 // TODO-Cleanup: Move 'insFlags' under TARGET_ARM
 enum insFlags: unsigned
 {
@@ -362,7 +367,7 @@ enum insBarrier : unsigned
 {
     INS_BARRIER_SY = 15
 };
-#elif defined(TARGET_ARM64)
+#elif defined(TARGET_ARM64) || defined (TARGET_POWERPC64)
 enum insOpts : unsigned
 {
     INS_OPTS_NONE,
@@ -555,6 +560,12 @@ enum insBarrier : unsigned
     INS_BARRIER_ST    = 14,
     INS_BARRIER_SY    = 15,
 };
+#elif defined(TARGET_POWERPC64)
+enum insBarrier : unsigned
+{
+    INS_BARRIER_FULL  = 0,  // hwsync - full barrier
+    INS_BARRIER_LOAD_ONLY = 1,  // lwsync - load/store barrier (lighter weight)
+};
 #elif defined(TARGET_LOONGARCH64)
 enum insOpts : unsigned
 {
@@ -646,6 +657,9 @@ enum emitAttr : unsigned
 #if defined(TARGET_ARM64)
                 EA_SCALABLE      = 0x020,
                 EA_SIZE_MASK     = 0x03F,
+#elif defined(TARGET_POWERPC64)
+		EA_SCALABLE      = 0x020, // TODO POWERPC64
+		EA_SIZE_MASK     = 0x03F,
 #elif defined(TARGET_XARCH)
                 EA_32BYTE        = 0x020,
                 EA_64BYTE        = 0x040,

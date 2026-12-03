@@ -187,6 +187,16 @@ bool Compiler::rpMustCreateEBPFrame(INDEBUG(const char** wbReason))
     }
 #endif // TARGET_RISCV64
 
+#ifdef TARGET_POWERPC64
+    // TODO-PPC64LE-NYI: This is temporary: force a frame pointer-based frame until genFnProlog
+    // can handle non-frame pointer frames.
+    if (!result)
+    {
+        INDEBUG(reason = "Temporary PPC64LE force frame pointer");
+        result = true;
+    }
+#endif // TARGET_POWERPC64
+
 #ifdef DEBUG
     if ((result == true) && (wbReason != nullptr))
     {
@@ -404,6 +414,26 @@ bool RegAllocImpl::isRegCandidate(LclVarDsc* varDsc)
 
         case TYP_STRUCT:
         {
+#ifdef TARGET_POWERPC64
+            // For PPC64LE, HFA-like struct parameters passed in registers should be register candidates.
+            // Structs are passed by value in registers if registers are available, otherwise on the stack.
+            if (!compiler->compEnregStructLocals() && varDsc->lvIsParam && varDsc->lvIsRegArg)
+            {
+                ClassLayout* layout = varDsc->GetLayout();
+                if (layout != nullptr)
+                {
+                    var_types hfaType  = TYP_UNDEF;
+                    unsigned  hfaSlots = 0;
+
+                    // IsPpc64leHfaLikeStruct validates size (up to 8 float/double fields = 64 bytes max)
+                    if (IsPpc64leHfaLikeStruct(compiler, layout->GetClassHandle(), &hfaType, &hfaSlots))
+                    {
+                        return true;
+                    }
+                }
+            }
+#endif // TARGET_POWERPC64
+
             // TODO-1stClassStructs: support vars with GC pointers. The issue is that such
             // vars will have `lvMustInit` set, because emitter has poor support for struct liveness,
             // but if the variable is tracked the prolog generator would expect it to be in liveIn set,

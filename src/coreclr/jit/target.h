@@ -39,7 +39,7 @@ inline bool compAppleArm64Abi()
 inline bool compFeatureArgSplit()
 {
     return TargetArchitecture::IsLoongArch64 || TargetArchitecture::IsArm32 || TargetArchitecture::IsRiscV64 ||
-           (TargetOS::IsWindows && TargetArchitecture::IsArm64);
+           TargetArchitecture::IsPowerPC64 || (TargetOS::IsWindows && TargetArchitecture::IsArm64);
 }
 
 /*****************************************************************************/
@@ -58,6 +58,8 @@ inline bool compFeatureArgSplit()
 #define TARGET_READABLE_NAME "RISCV64"
 #elif defined(TARGET_WASM)
 #define TARGET_READABLE_NAME "WASM32"
+#elif defined(TARGET_POWERPC64)
+#define TARGET_READABLE_NAME "POWERPC64"
 #else
 #error Unsupported or unset target architecture
 #endif
@@ -91,6 +93,10 @@ inline bool compFeatureArgSplit()
 
 #elif defined(TARGET_WASMARCH)
 #define REGMASK_BITS              32
+#define CSE_CONST_SHARED_LOW_BITS 12
+
+#elif defined(TARGET_POWERPC64)
+#define REGMASK_BITS              64
 #define CSE_CONST_SHARED_LOW_BITS 12
 
 #else
@@ -194,6 +200,24 @@ enum _regMask_enum : unsigned
 {
     RBM_NONE = 0,
 
+#define REGDEF(name, rnum, mask, sname) SRBM_##name = mask,
+#define REGALIAS(alias, realname)       SRBM_##alias = SRBM_##realname,
+#include "register.h"
+};
+#elif defined(TARGET_POWERPC64)
+enum _regNumber_enum : unsigned
+{
+#define REGDEF(name, rnum, mask, sname) REG_##name = rnum,
+#define REGALIAS(alias, realname)       REG_##alias = REG_##realname,
+#include "register.h"
+    REG_COUNT,
+    REG_NA           = REG_COUNT,
+    ACTUAL_REG_COUNT = REG_COUNT - 1 // everything but REG_STK (only real regs)
+
+};
+enum _regMask_enum : uint64_t
+{
+    RBM_NONE = 0,
 #define REGDEF(name, rnum, mask, sname) SRBM_##name = mask,
 #define REGALIAS(alias, realname)       SRBM_##alias = SRBM_##realname,
 #include "register.h"
@@ -419,7 +443,8 @@ public:
     }
 };
 
-#if defined(TARGET_ARM) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined(TARGET_WASMARCH)
+#if defined(TARGET_ARM) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined(TARGET_WASMARCH) ||        \
+    defined(TARGET_POWERPC64)
 
 #define REGDEF(name, rnum, mask, sname)                                                                                \
     static constexpr regMaskTP RBM_##name =                                                                            \
@@ -602,6 +627,8 @@ static uint32_t BitScanForward(const regMaskTP& mask)
 #include "targetriscv64.h"
 #elif defined(TARGET_WASMARCH)
 #include "targetwasm.h"
+#elif defined(TARGET_POWERPC64)
+#include "targetppc64le.h"
 #else
 #error Unsupported or unset target architecture
 #endif
@@ -925,7 +952,7 @@ extern const regMaskSmall regMasks[REG_COUNT];
 inline SingleTypeRegSet genSingleTypeFloatMask(regNumber reg ARM_ARG(var_types type /* = TYP_DOUBLE */))
 {
 #if defined(TARGET_AMD64) || defined(TARGET_ARM64) || defined(TARGET_X86) || defined(TARGET_LOONGARCH64) ||            \
-    defined(TARGET_RISCV64)
+    defined(TARGET_RISCV64) || defined(TARGET_POWERPC64)
     assert(genIsValidFloatReg(reg));
     assert((unsigned)reg < ArrLen(regMasks));
     return regMasks[reg];

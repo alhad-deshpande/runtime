@@ -1092,6 +1092,64 @@ private:
             LclVarDsc*     varDsc = m_compiler->lvaGetDesc(lclVar);
             type                  = varDsc->GetRegisterType(lclVar);
         }
+#ifdef TARGET_POWERPC64
+        // On PPC64LE, a GT_PUTARG_REG whose child accesses a field of an HFA struct
+        // parameter must produce a float-register interval when the PUTARG_REG itself
+        // targets a float register.
+        //
+        // We deliberately restrict this to GT_PUTARG_REG only.  A bare GT_LCL_FLD
+        // node does not know its eventual target register at getDefType time, so we
+        // cannot safely override its type.  For the legitimate HFA-to-float-register
+        // case, BuildPutArgReg already patches the defList interval type before
+        // calling BuildUse.  For type-mismatched cases (e.g. the integer-register
+        // argument *(StructWithFourLongs*)&hfaLocal), the type must stay TYP_LONG.
+        else if (type == TYP_LONG && tree->OperIsPutArgReg())
+        {
+            GenTreeUnOp* putArgNode = tree->AsUnOp();
+            GenTree*     op1        = putArgNode->gtGetOp1();
+            regNumber    argReg     = putArgNode->GetRegNum();
+            unsigned     lclNum     = BAD_VAR_NUM;
+
+            // Only override when the PUTARG_REG targets a float register.
+            if (argReg != REG_NA && genIsValidFloatReg(argReg))
+            {
+                if (op1->OperIs(GT_LCL_VAR))
+                    lclNum = op1->AsLclVar()->GetLclNum();
+                else if (op1->OperIs(GT_LCL_FLD))
+                    lclNum = op1->AsLclFld()->GetLclNum();
+            }
+            // NOTE: bare GT_LCL_FLD nodes are intentionally NOT handled here.
+            // A GT_LCL_FLD cannot know its eventual target register at getDefType
+            // time.  For the type-mismatched case (e.g. *(StructWithFourLongs*)&hfa
+            // going to an integer register), overriding to float here would produce
+            // a float interval that later asserts when BuildUse constrains it to an
+            // integer register.  The legitimate HFA-to-float-reg case is handled by
+            // BuildPutArgReg's defList fixup (lsrabuild.cpp) before BuildUse runs.
+
+            if (lclNum != BAD_VAR_NUM)
+            {
+                LclVarDsc* varDsc = m_compiler->lvaGetDesc(lclNum);
+                if (varDsc->TypeGet() == TYP_STRUCT)
+                {
+                    ClassLayout* layout = varDsc->GetLayout();
+                    if (layout != nullptr)
+                    {
+                        CORINFO_CLASS_HANDLE typeHnd  = layout->GetClassHandle();
+                        var_types            hfaType  = TYP_UNDEF;
+                        unsigned             hfaSlots = 0;
+                        if (typeHnd != NO_CLASS_HANDLE &&
+                            IsPpc64leHfaLikeStruct(m_compiler, typeHnd, &hfaType, &hfaSlots))
+                        {
+                            JITDUMP("[PPC64LE HFA DEBUG] getDefType: overriding type from %s to %s "
+                                    "for V%02u (hfaSlots=%u)\n",
+                                    varTypeName(type), varTypeName(hfaType), lclNum, hfaSlots);
+                            type = hfaType;
+                        }
+                    }
+                }
+            }
+        }
+#endif
         assert(type != TYP_UNDEF && type != TYP_STRUCT);
         return type;
     }
@@ -1424,6 +1482,20 @@ private:
     GenTree*                 getConsecutiveRegistersOperand(const HWIntrinsic intrin, bool* destIsConsecutive);
     GenTreeHWIntrinsic*      getEmbeddedMaskOperand(const HWIntrinsic intrin);
     GenTreeHWIntrinsic*      getContainedCselOperand(GenTreeHWIntrinsic* intrinsicTree);
+#endif
+
+#ifdef TARGET_POWERPC64
+    FORCEINLINE RefPosition* getNextConsecutiveRefPosition(RefPosition* refPosition);
+    void             assignConsecutiveRegisters(RefPosition* firstRefPosition, regNumber firstRegAssigned);
+    bool             canAssignNextConsecutiveRegisters(RefPosition* firstRefPosition, regNumber firstRegAssigned);
+    SingleTypeRegSet filterConsecutiveCandidates(SingleTypeRegSet  candidates,
+    unsigned int      registersNeeded,
+    SingleTypeRegSet* allConsecutiveCandidates);
+    SingleTypeRegSet filterConsecutiveCandidatesForSpill(SingleTypeRegSet consecutiveCandidates,
+    unsigned int     registersNeeded);
+    SingleTypeRegSet getConsecutiveCandidates(SingleTypeRegSet  candidates,
+    RefPosition*      refPosition,
+    SingleTypeRegSet* busyCandidates);
 #endif
 
 #ifdef DEBUG
@@ -1995,6 +2067,10 @@ private:
     void BuildDefWithKills(GenTree* tree, int dstCount, SingleTypeRegSet dstCandidates, regMaskTP killMask);
 #endif // TARGET_ARMARCH || TARGET_RISCV64 || TARGET_LOONGARCH64
     void BuildCallDefsWithKills(GenTree* tree, int dstCount, regMaskTP dstCandidates, regMaskTP killMask);
+#ifdef TARGET_POWERPC64
+    bool BuildDefForHfaLclFld(GenTreeLclFld* lclFld);
+#endif // TARGET_POWERPC64
+
 
     int BuildReturn(GenTree* tree);
 #ifdef TARGET_XARCH
@@ -2525,7 +2601,14 @@ public:
     // The max bits needed is based on max value of MAX_MULTIREG_COUNT value
     // across all targets and that happened to be 4 on Arm.  Hence index value
     // would be 0..MAX_MULTIREG_COUNT-1.
+    //
+    // On PPC64LE, MAX_MULTIREG_COUNT is 13 (HFA args use up to f1-f13), so 4 bits
+    // are required to hold indices 0..12. All other targets fit in 2 bits.
+#ifdef TARGET_POWERPC64
+    unsigned char multiRegIdx : 4;
+#else
     unsigned char multiRegIdx : 2;
+#endif
 
 #ifdef TARGET_ARM64
     // If this refposition needs consecutive register assignment

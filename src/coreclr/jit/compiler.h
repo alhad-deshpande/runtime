@@ -1913,7 +1913,7 @@ struct FuncInfoDsc
     emitLocation* coldStartLoc; // locations for the cold section, if there is one.
     emitLocation* coldEndLoc;
 
-#elif defined(TARGET_ARMARCH) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64)
+#elif defined(TARGET_ARMARCH) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined(TARGET_POWERPC64)
 
     UnwindInfo  uwi;     // Unwind information for this function/funclet's hot  section
     UnwindInfo* uwiCold; // Unwind information for this function/funclet's cold section
@@ -9810,6 +9810,12 @@ public:
 #elif defined(TARGET_WASMARCH)
             reg     = REG_NA;
             regMask = RBM_NONE;
+#elif defined(TARGET_POWERPC64)
+            // r11 is the VSD indirection-cell register on PPC64LE, matching the ARM64
+            // convention.  The JIT puts the cell address in r11; the dispatch stubs must
+            // not clobber r11 so it survives into ResolveWorkerAsmStub.
+            reg     = REG_R11;
+            regMask = RBM_R11;
 #else
 #error Unsupported or unset target architecture
 #endif
@@ -10236,6 +10242,17 @@ public:
     void unwindSaveRegPair(regNumber reg1, regNumber reg2, int offset);
     void unwindReturn(regNumber reg);
 #endif // defined(TARGET_RISCV64)
+
+#if defined(TARGET_POWERPC64)
+    void unwindNop();
+    void unwindPadding(); // Generate a sequence of unwind NOP codes representing instructions between the last
+                          // instruction and the current location.
+    void unwindSaveReg(regNumber reg, int offset);
+    void unwindReturn(regNumber reg);
+    void unwindRestoreSPFromBackchain();
+    void unwindRestoreFPFromCallerSPMinusEight();
+    void unwindRestoreFPFromBackchain();
+#endif // defined(TARGET_POWERPC64)
 
     //
     // Private "helper" functions for the unwind implementation.
@@ -14024,6 +14041,11 @@ const instruction INS_BREAKPOINT = INS_ebreak;
 #ifdef TARGET_WASMARCH
 const instruction INS_BREAKPOINT = INS_unreachable;
 #endif
+#ifdef TARGET_POWERPC64
+const instruction INS_BREAKPOINT = INS_trap;
+const instruction INS_ABS        = INS_fabs;
+const instruction INS_SQRT       = INS_fsqrt;
+#endif // TARGET_POWERPC64
 
 /*****************************************************************************/
 

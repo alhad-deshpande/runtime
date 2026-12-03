@@ -47,6 +47,12 @@
   #define FEATURE_EH 1 // To aid platform bring-up, eliminate exceptional EH clauses (catch, filter, filter-handler, fault) and directly execute 'finally' clauses.
   #define ETW_EBP_FRAMED           1       // if 1 we cannot use REG_FP as a scratch register and must setup the frame pointer for most methods
   #define CSE_CONSTS               1       // Enable if we want to CSE constants
+  #define CORINFO_ARCH_TARGET      CORINFO_ARCH_POWERPC64
+  #define FEATURE_HAS_ZERO_REG     0       // Target does not have a hardware "zero register" usable as a containable source
+  #define TARGET_MASKS_SHIFTS      0       // 32-bit shifts mask the count to 6 bits (not 5), so the count is not implicitly masked to the operand width
+  #define TARGET_HAS_MULHI         1       // Supports GT_MULHI, the high bits of an NxN multiply
+  #define EMIT_GENERATE_GCINFO     1       // Track GC ref liveness in codegen and emit and generate GCInfo based on that
+  #define HAS_FIXED_REGISTER_SET   1       // Has a fixed register set
    
   #define REG_FP_FIRST             REG_F0
   #define REG_FP_LAST              REG_F31
@@ -102,8 +108,10 @@
 
   #define CNT_CALLEE_SAVED_FLOAT  (18)
   #define CNT_CALLEE_TRASH_FLOAT  (14)
+  #define CNT_CALLEE_ENREG_FLOAT  (CNT_CALLEE_SAVED_FLOAT)
   #define CNT_CALLEE_SAVED_MASK   (0)  //TODO POWERPC64
   #define CNT_CALLEE_TRASH_MASK   (0)   //TODO POWERPC64
+  #define CNT_CALLEE_ENREG_MASK   (CNT_CALLEE_SAVED_MASK)
 
   #define CALLEE_SAVED_REG_MAXSZ    (CNT_CALLEE_SAVED * REGSIZE_BYTES)
   #define CALLEE_SAVED_FLOAT_MAXSZ  (CNT_CALLEE_SAVED_FLOAT * FPSAVE_REGSIZE_BYTES)
@@ -133,6 +141,12 @@
   // after the cmpd comparison and never passed to genEmitHelperCall.
   #define REG_GSCOOKIE_TMP_0       REG_R12
   #define REG_GSCOOKIE_TMP_1       REG_R11
+  #define RBM_GSCOOKIE_TMP         (RBM_R12 | RBM_R11)
+
+  // Register used to return the async continuation (runtime-async). R5 is a volatile argument register
+  // that is not used for return values (R3/R4/F1-F8).
+  #define REG_ASYNC_CONTINUATION_RET REG_R3
+  #define RBM_ASYNC_CONTINUATION_RET RBM_R3
 
   // register to hold shift amount; no special register is required on ARM64.
   #define REG_SHIFT                REG_NA

@@ -2772,6 +2772,91 @@ inline
 
         FPbased = varDsc->lvFramePointerBased;
 
+#ifdef TARGET_POWERPC64
+        // For PPC64LE incoming parameters that are frame-pointer-based,
+        // adjust the offset to account for the frame size since the offset is
+        // relative to the caller's SP but we're accessing from the callee's SP.
+        //
+        // When compLocallocUsed is true, r1 may have been displaced downward by
+        // one or more localloc blocks, so the simple (SP + totalFrameSize + offset)
+        // arithmetic no longer reaches the caller's frame.  In that case codegen
+        // emits a two-instruction sequence (ld scratchReg, 0(r1); load param,
+        // offset(scratchReg)) that bypasses lvaFrameAddress entirely, so this
+        // function will not be called for those parameters on that path.
+        // Nevertheless, return the raw ABI-relative offset here as a safe
+        // fallback so any remaining caller (e.g. debug dumps) gets a meaningful
+        // value instead of a stale genTotalFrameSize()-adjusted one.
+        if (FPbased && varDsc->lvIsParam && ((unsigned)varNum < info.compArgsCount) &&
+            (lvaDoneFrameLayout == Compiler::FINAL_FRAME_LAYOUT))
+        {
+            const ABIPassingInformation& abiInfo = lvaGetParameterABIInfo((unsigned)varNum);
+
+            // A parameter that is not split across registers and stack lives entirely on one side.
+            // (the ELFv2 classifier lets float args shadow GPR slots.)
+            if (abiInfo.IsSplitAcrossRegistersAndStack())
+            {
+                // Split parameter: first part in register, second part on stack
+                assert(abiInfo.Segment(0).IsPassedInRegister());
+                regNumber regNum = abiInfo.Segment(0).GetRegister();
+
+                // Check if this is a float register (HFA) or integer register (regular struct)
+                if (genIsValidFloatReg(regNum))
+                {
+                    // HFA split parameter in float registers (f1-f13)
+                    // For PPC64LE, float registers don't have a parameter save area.
+                    // The register part should be homed to the local variable's stack location,
+                    // not to an incoming parameter area. Use the variable's stack offset directly.
+                    assert(regNum >= REG_F1 && regNum <= REG_F13);
+                    varOffset = varDsc->GetStackOffset();
+                    *pFPbased = FPbased;
+                    return varOffset;
+                }
+                else
+                {
+                    // Regular struct split parameter in integer registers (r3-r10).
+                    // The register portion is saved in the caller-reserved parameter save area
+                    // at offsets 32-95 from the caller's SP.
+                    //
+                    // When compLocallocUsed is true, codegen uses the backchain path instead
+                    // and does not call lvaFrameAddress for this variable; return the raw
+                    // caller-SP-relative offset as a safe fallback.
+                    assert(regNum >= REG_R3 && regNum <= REG_R10);
+                    int paramSaveOffset = 32 + ((regNum - REG_R3) * 8);
+
+                    if (compLocallocUsed)
+                    {
+                        // Raw caller-SP-relative offset (base = caller SP, not callee SP).
+                        varOffset = paramSaveOffset;
+                    }
+                    else
+                    {
+                        // Normal path: adjust by total frame size to get callee-SP-relative offset.
+                        varOffset = codeGen->genTotalFrameSize() + paramSaveOffset;
+                    }
+                    *pFPbased = FPbased;
+                    return varOffset;
+                }
+            }
+            else if (!abiInfo.HasAnyRegisterSegment())
+            {
+                // Regular stack parameter.
+                // When compLocallocUsed is true, codegen uses the backchain path instead and
+                // does not call lvaFrameAddress for this variable; return the raw
+                // caller-SP-relative offset (GetStackOffset()) as a safe fallback.
+                if (compLocallocUsed)
+                {
+                    varOffset = varDsc->GetStackOffset();
+                }
+                else
+                {
+                    varOffset = varDsc->GetStackOffset() + codeGen->genTotalFrameSize();
+                }
+                *pFPbased = FPbased;
+                return varOffset;
+            }
+        }
+#endif
+
 #ifdef DEBUG
 #if FEATURE_FIXED_OUT_ARGS
         if ((unsigned)varNum == lvaOutgoingArgSpaceVar)
@@ -3598,6 +3683,9 @@ inline unsigned genMapFloatRegNumToRegArgNum(regNumber regNum)
 #elif defined(TARGET_ARM64)
     return regNum - REG_V0;
 #elif defined(UNIX_AMD64_ABI)
+    return regNum - REG_FLTARG_0;
+#elif defined(TARGET_POWERPC64)
+    // PPC64LE has 13 float argument registers (f1-f13)
     return regNum - REG_FLTARG_0;
 #else
 

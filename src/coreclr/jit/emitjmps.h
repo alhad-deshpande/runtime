@@ -64,6 +64,20 @@ JMP_SMALL(ne    , eq    , bne    )  // NE
 JMP_SMALL(jmp   , br    , br     )
 JMP_SMALL(jmpif , br_if , br_if  )
 
+#elif defined(TARGET_POWERPC64)
+//       jump   reverse instruction condcode
+JMP_SMALL(jmp   , jmp   , b      )  // AL always
+JMP_SMALL(eq    , ne    , beq    )  // EQ
+JMP_SMALL(ne    , eq    , bne    )  // NE
+JMP_SMALL(lt    , ge    , blt    )  // LT (signed)
+JMP_SMALL(ge    , lt    , bge    )  // GE (signed)
+JMP_SMALL(gt    , le    , bgt    )  // GT (signed)
+JMP_SMALL(le    , gt    , ble    )  // LE (signed)
+JMP_SMALL(lo    , hs    , blt    )  // LT (unsigned, after cmpl*)
+JMP_SMALL(hs    , lo    , bge    )  // GE (unsigned, after cmpl*)
+JMP_SMALL(hi    , ls    , bgt    )  // GT (unsigned, after cmpl*)
+JMP_SMALL(ls    , hi    , ble    )  // LE (unsigned, after cmpl*)
+
 #else
   #error Unsupported or unset target architecture
 #endif // target type

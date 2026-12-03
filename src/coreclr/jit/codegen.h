@@ -371,6 +371,20 @@ protected:
 #endif // UNIX_AMD64_ABI && FEATURE_SIMD
 
     void genPushCalleeSavedRegisters(regNumber initReg, bool* pInitRegZeroed);
+#if defined(TARGET_POWERPC64)
+    bool genInstrWithConstant(instruction ins,
+                              emitAttr    attr,
+                              regNumber   reg1,
+                              regNumber   reg2,
+                              ssize_t     imm,
+                              regNumber   tmpReg,
+                              bool        inUnwindRegion = false);
+
+    void genAddOverflowCheck(GenTreeOp* treeNode, emitAttr attr, regNumber targetReg, regNumber op1reg, regNumber op2reg, bool isImmediate);
+    void genSubOverflowCheck(GenTreeOp* treeNode, emitAttr attr, regNumber targetReg, regNumber op1reg, regNumber op2reg);
+    void genMulOverflowCheck(GenTreeOp* treeNode, emitAttr attr, regNumber targetReg, regNumber op1reg, regNumber op2reg);
+#endif
+
 #if defined(TARGET_ARM64)
     bool genInstrWithConstant(instruction ins,
                               emitAttr    attr,
@@ -774,6 +788,9 @@ protected:
 #endif
     void genCatchArg(GenTree* treeNode);
 #endif
+#if defined(TARGET_POWERPC64)
+    void genCodeForNOT(GenTreeOp* treeNode);
+#endif // TARGET_POWERPC64
 
 #if defined(TARGET_X86)
     void genCodeForLongUMod(GenTreeOp* node);
@@ -1271,9 +1288,13 @@ protected:
     void genFloatReturn(GenTree* treeNode);
 #endif // TARGET_X86
 
-#if defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64)
+#if defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined(TARGET_POWERPC64)
     void genSimpleReturn(GenTree* treeNode);
-#endif // TARGET_ARM64 || TARGET_LOONGARCH64 || TARGET_RISCV64
+#endif // TARGET_ARM64 || TARGET_LOONGARCH64 || TARGET_RISCV64 || TARGET_POWERPC64
+
+#if defined(TARGET_POWERPC64)
+    void genIntRegExtend(var_types type, regNumber reg);
+#endif // TARGET_POWERPC64
 
     void genReturn(GenTree* treeNode);
     void genReturnSuspend(GenTreeUnOp* treeNode);

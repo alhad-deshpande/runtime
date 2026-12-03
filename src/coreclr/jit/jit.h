@@ -45,6 +45,9 @@
 #if defined(HOST_RISCV64)
 #error Cannot define both HOST_X86 and HOST_RISCV64
 #endif
+#if defined(HOST_POWERPC64)
+#error Cannot define both HOST_X86 and POWERPC64
+#endif
 #elif defined(HOST_AMD64)
 #if defined(HOST_X86)
 #error Cannot define both HOST_AMD64 and HOST_X86
@@ -60,6 +63,9 @@
 #endif
 #if defined(HOST_RISCV64)
 #error Cannot define both HOST_AMD64 and HOST_RISCV64
+#endif
+#if defined(HOST_POWERPC64)
+#error Cannot define both HOST_AMD64 and POWERPC64
 #endif
 #elif defined(HOST_ARM)
 #if defined(HOST_X86)
@@ -77,6 +83,9 @@
 #if defined(HOST_RISCV64)
 #error Cannot define both HOST_ARM and HOST_RISCV64
 #endif
+#if defined(HOST_POWERPC64)
+#error Cannot define both HOST_ARM and POWERPC64
+#endif
 #elif defined(HOST_ARM64)
 #if defined(HOST_X86)
 #error Cannot define both HOST_ARM64 and HOST_X86
@@ -92,6 +101,9 @@
 #endif
 #if defined(HOST_RISCV64)
 #error Cannot define both HOST_ARM64 and HOST_RISCV64
+#endif
+#if defined(HOST_POWERPC64)
+#error Cannot define both HOST_ARM64 and POWERPC64
 #endif
 #elif defined(HOST_LOONGARCH64)
 #if defined(HOST_X86)
@@ -109,6 +121,9 @@
 #if defined(HOST_RISCV64)
 #error Cannot define both HOST_LOONGARCH64 and HOST_RISCV64
 #endif
+#if defined(HOST_POWERPC64)
+#error Cannot define both HOST_LOONGARCH64 and POWERPC64
+#endif
 #elif defined(HOST_RISCV64)
 #if defined(HOST_X86)
 #error Cannot define both HOST_RISCV64 and HOST_X86
@@ -124,6 +139,28 @@
 #endif
 #if defined(HOST_LOONGARCH64)
 #error Cannot define both HOST_RISCV64 and HOST_LOONGARCH64
+#endif
+#if defined(HOST_POWERPC64)
+#error Cannot define both HOST_RISCV64 and POWERPC64
+#endif
+#elif defined(HOST_POWERPC64)
+#if defined(HOST_X86)
+#error Cannot define both HOST_POWERPC64 and HOST_X86
+#endif
+#if defined(HOST_AMD64)
+#error Cannot define both HOST_POWERPC64 and HOST_AMD64
+#endif
+#if defined(HOST_ARM)
+#error Cannot define both HOST_POWERPC64 and HOST_ARM
+#endif
+#if defined(HOST_ARM64)
+#error Cannot define both HOST_POWERPC64 and HOST_ARM64
+#endif
+#if defined(HOST_LOONGARCH64)
+#error Cannot define both HOST_POWERPC64 and HOST_LOONGARCH64
+#endif
+#if defined(HOST_RISCV64)
+#error Cannot define both HOST_POWERPC64 and HOST_RISCV64
 #endif
 #else
 #error Unsupported or unset host architecture
@@ -148,6 +185,9 @@
 #if defined(TARGET_WASM)
 #error Cannot define both TARGET_X86 and TARGET_WASM
 #endif
+#if defined(TARGET_POWERPC64)
+#error Cannot define both TARGET_X86 and TARGET_POWERPC64
+#endif
 #elif defined(TARGET_AMD64)
 #if defined(TARGET_X86)
 #error Cannot define both TARGET_AMD64 and TARGET_X86
@@ -166,6 +206,9 @@
 #endif
 #if defined(TARGET_WASM)
 #error Cannot define both TARGET_AMD64 and TARGET_WASM
+#endif
+#if defined(TARGET_POWERPC64)
+#error Cannot define both TARGET_AMD64 and TARGET_POWERPC64
 #endif
 #elif defined(TARGET_ARM)
 #if defined(TARGET_X86)
@@ -186,6 +229,9 @@
 #if defined(TARGET_WASM)
 #error Cannot define both TARGET_ARM and TARGET_WASM
 #endif
+#if defined(TARGET_POWERPC64)
+#error Cannot define both TARGET_ARM and TARGET_POWERPC64
+#endif
 #elif defined(TARGET_ARM64)
 #if defined(TARGET_X86)
 #error Cannot define both TARGET_ARM64 and TARGET_X86
@@ -204,6 +250,9 @@
 #endif
 #if defined(TARGET_WASM)
 #error Cannot define both TARGET_ARM64 and TARGET_WASM
+#endif
+#if defined(TARGET_POWERPC64)
+#error Cannot define both TARGET_ARM64 and TARGET_POWERPC64
 #endif
 #elif defined(TARGET_LOONGARCH64)
 #if defined(TARGET_X86)
@@ -224,6 +273,9 @@
 #if defined(TARGET_WASM)
 #error Cannot define both TARGET_LOONGARCH64 and TARGET_WASM
 #endif
+#if defined(TARGET_POWERPC64)
+#error Cannot define both TARGET_LOONGARCH64 and TARGET_POWERPC64
+#endif
 #elif defined(TARGET_RISCV64)
 #if defined(TARGET_X86)
 #error Cannot define both TARGET_RISCV64 and TARGET_X86
@@ -242,6 +294,9 @@
 #endif
 #if defined(TARGET_WASM)
 #error Cannot define both TARGET_RISCV64 and TARGET_WASM
+#endif
+#if defined(TARGET_POWERPC64)
+#error Cannot define both TARGET_RISCV64 and TARGET_POWERPC64
 #endif
 
 #elif defined(TARGET_WASM)
@@ -263,7 +318,32 @@
 #if defined(TARGET_RISCV64)
 #error Cannot define both TARGET_WASM and TARGET_RISCV64
 #endif
+#if defined(TARGET_POWERPC64)
+#error Cannot define both TARGET_WASM and TARGET_POWERPC64
+#endif
 
+#elif defined(TARGET_POWERPC64)
+#if defined(TARGET_X86)
+#error Cannot define both TARGET_POWERPC64 and TARGET_X86
+#endif
+#if defined(TARGET_AMD64)
+#error Cannot define both TARGET_POWERPC64 and TARGET_AMD64
+#endif
+#if defined(TARGET_ARM)
+#error Cannot define both TARGET_POWERPC64 and TARGET_ARM
+#endif
+#if defined(TARGET_ARM64)
+#error Cannot define both TARGET_POWERPC64 and TARGET_ARM64
+#endif
+#if defined(TARGET_LOONGARCH64)
+#error Cannot define both TARGET_POWERPC64 and TARGET_LOONGARCH64
+#endif
+#if defined(TARGET_RISCV64)
+#error Cannot define both TARGET_POWERPC64 and TARGET_RISCV64
+#endif
+#if defined(TARGET_WASM)
+#error Cannot define both TARGET_POWERPC64 and TARGET_WASM
+#endif
 #else
 #error Unsupported or unset target architecture
 #endif
@@ -396,7 +476,7 @@ void* __cdecl operator new[](std::size_t size, std::align_val_t alignment, const
 #define UNIX_AMD64_ABI_ONLY(x)
 #endif // defined(UNIX_AMD64_ABI)
 
-#if defined(UNIX_AMD64_ABI) || defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64)
+#if defined(UNIX_AMD64_ABI) || defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined (TARGET_POWERPC64)
 #define MULTIREG_HAS_SECOND_GC_RET             1
 #define MULTIREG_HAS_SECOND_GC_RET_ONLY_ARG(x) , x
 #define MULTIREG_HAS_SECOND_GC_RET_ONLY(x)     x
@@ -410,7 +490,7 @@ void* __cdecl operator new[](std::size_t size, std::align_val_t alignment, const
 // the official Arm64 ABI.
 // Case: splitting 16 byte struct between x7 and stack
 // LoongArch64's ABI supports FEATURE_ARG_SPLIT which splitting 16 byte struct between a7 and stack.
-#if defined(TARGET_ARM) || defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64)
+#if defined(TARGET_ARM) || defined(TARGET_ARM64) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64) || defined (TARGET_POWERPC64)
 #define FEATURE_ARG_SPLIT 1
 #else
 #define FEATURE_ARG_SPLIT 0
