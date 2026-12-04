@@ -14,7 +14,7 @@ set -- "${saved[@]}"
 jump="$2"
 prefix1="$3"
 prefix2="$4"
-arch="$(uname -m)"
+arch="${5:-$(uname -m)}"
 
 while read -r line; do
   # Skip empty lines and comment lines starting with semicolon

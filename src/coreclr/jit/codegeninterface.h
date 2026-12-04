@@ -300,6 +300,12 @@ public:
     int genSPtoFPdelta() const;
     int genTotalFrameSize() const;
 
+#ifdef TARGET_POWERPC64
+    // True while the prolog (or a funclet prolog) is being generated. Used by lvaFrameAddress,
+    // which cannot call into the emitter directly because emitter is incomplete in compiler.hpp.
+    bool genIsGeneratingPrologOrFuncletProlog() const;
+#endif // TARGET_POWERPC64
+
 #ifdef TARGET_ARM64
     virtual void SetSaveFpLrWithAllCalleeSavedRegisters(bool value) = 0;
     virtual bool IsSaveFpLrWithAllCalleeSavedRegisters() const      = 0;

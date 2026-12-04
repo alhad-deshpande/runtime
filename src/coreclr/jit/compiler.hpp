@@ -2823,7 +2823,9 @@ inline
                     assert(regNum >= REG_R3 && regNum <= REG_R10);
                     int paramSaveOffset = 32 + ((regNum - REG_R3) * 8);
 
-                    if (compLocallocUsed)
+                    // In the prolog no localloc has executed yet (r1 == r31), so the
+                    // frame-size adjusted offset is valid even when compLocallocUsed.
+                    if (compLocallocUsed && !codeGen->genIsGeneratingPrologOrFuncletProlog())
                     {
                         // Raw caller-SP-relative offset (base = caller SP, not callee SP).
                         varOffset = paramSaveOffset;
@@ -2843,7 +2845,9 @@ inline
                 // When compLocallocUsed is true, codegen uses the backchain path instead and
                 // does not call lvaFrameAddress for this variable; return the raw
                 // caller-SP-relative offset (GetStackOffset()) as a safe fallback.
-                if (compLocallocUsed)
+                // In the prolog no localloc has executed yet (r1 == r31), so the
+                // frame-size adjusted offset is valid even when compLocallocUsed.
+                if (compLocallocUsed && !codeGen->genIsGeneratingPrologOrFuncletProlog())
                 {
                     varOffset = varDsc->GetStackOffset();
                 }

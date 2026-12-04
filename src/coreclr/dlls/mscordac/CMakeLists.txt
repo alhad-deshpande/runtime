@@ -67,6 +67,15 @@ else(CLR_CMAKE_HOST_WIN32)
                 DEPENDS ${DEF_SOURCES} ${REDEFINES_FILE_SCRIPT}
                 COMMENT "Generating PAL redefines file -> ${PAL_REDEFINES_INC}"
             )
+        elseif (CLR_CMAKE_HOST_ARCH_POWERPC64)
+            # The script needs the target arch (to emit a nop after the call), not the build machine's uname -m
+            add_custom_command(
+                OUTPUT ${PAL_REDEFINES_INC}
+                COMMAND ${REDEFINES_FILE_SCRIPT} ${DEF_SOURCES} ${JUMP_INSTRUCTION} "" DAC_ ${CLR_CMAKE_HOST_ARCH} > ${PAL_REDEFINES_INC}
+                DEPENDS ${DEF_SOURCES} ${REDEFINES_FILE_SCRIPT}
+                COMMENT "Generating PAL redefines file -> ${PAL_REDEFINES_INC}"
+                VERBATIM
+            )
         else()
             add_custom_command(
                 OUTPUT ${PAL_REDEFINES_INC}
@@ -88,6 +97,14 @@ else(CLR_CMAKE_HOST_WIN32)
                 COMMAND powershell -NoProfile -ExecutionPolicy ByPass -File \"${REDEFINES_FILE_SCRIPT}\" -filename \"${DEF_SOURCES}\" -jump ${JUMP_INSTRUCTION} -prefix1 \"DAC_\" > ${LIB_REDEFINES_INC}
                 DEPENDS ${DEF_SOURCES} ${REDEFINES_FILE_SCRIPT}
                 COMMENT "Generating DAC export redefines file -> ${LIB_REDEFINES_INC}"
+            )
+        elseif (CLR_CMAKE_HOST_ARCH_POWERPC64)
+            add_custom_command(
+                OUTPUT ${LIB_REDEFINES_INC}
+                COMMAND ${REDEFINES_FILE_SCRIPT} ${DEF_SOURCES} ${JUMP_INSTRUCTION} DAC_ "" ${CLR_CMAKE_HOST_ARCH} > ${LIB_REDEFINES_INC}
+                DEPENDS ${DEF_SOURCES} ${REDEFINES_FILE_SCRIPT}
+                COMMENT "Generating DAC export redefines file -> ${LIB_REDEFINES_INC}"
+                VERBATIM
             )
         else()
             add_custom_command(
