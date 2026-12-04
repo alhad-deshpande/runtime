@@ -2,6 +2,8 @@
   <PropertyGroup>
     <!-- Work around test failure https://github.com/dotnet/runtime/issues/106601 -->
     <RealSig>false</RealSig>
+    <!-- Explicit tail calls need FEATURE_FASTTAILCALL, which is disabled on ppc64le; test overflows the stack -->
+    <CLRTestTargetUnsupported Condition="'$(TargetArchitecture)' == 'ppc64le'">true</CLRTestTargetUnsupported>
   </PropertyGroup>
   <PropertyGroup>
     <Optimize>True</Optimize>

@@ -9,6 +9,8 @@
     <AlwaysUseCrossGen2>true</AlwaysUseCrossGen2>
     <!-- No crossgen folder under Core_Root -->
      <NativeAotIncompatible>true</NativeAotIncompatible>
+    <!-- Crossgen2 is not supported on ppc64le -->
+    <CLRTestTargetUnsupported Condition="'$(TargetArchitecture)' == 'ppc64le'">true</CLRTestTargetUnsupported>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="BasicTest.cs" />
