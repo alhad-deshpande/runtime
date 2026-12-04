@@ -312,6 +312,10 @@ ReplayResults JitInstance::CompileMethod(MethodContext* MethodToCompile, int mcI
                     matchesTargetArch = (targetArch == SPMI_TARGET_ARCHITECTURE_RISCV64);
                     break;
 
+                case CORINFO_ARCH_POWERPC64:
+                    matchesTargetArch = (targetArch == SPMI_TARGET_ARCHITECTURE_POWERPC64);
+                    break;
+
                 case CORINFO_ARCH_WASM32:
                     matchesTargetArch = (targetArch == SPMI_TARGET_ARCHITECTURE_WASM32);
                     break;

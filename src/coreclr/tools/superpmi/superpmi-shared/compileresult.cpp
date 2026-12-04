@@ -949,6 +949,11 @@ void CompileResult::applyRelocs(RelocContext* rc, unsigned char* block1, ULONG b
             }
         }
 
+        if (targetArch == SPMI_TARGET_ARCHITECTURE_POWERPC64)
+        {
+            Assert(!"FIXME: Not Implements on ppc64le");
+        }
+
         if (IsSpmiTarget64Bit())
         {
             if (!wasRelocHandled && (relocType == CorInfoReloc::DIRECT))
