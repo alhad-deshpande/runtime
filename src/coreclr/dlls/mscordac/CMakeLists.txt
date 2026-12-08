@@ -59,23 +59,44 @@ else(CLR_CMAKE_HOST_WIN32)
 
         # Generate the palredefines.inc file to map from the imported prefixed APIs (foo to DAC_foo)
         set(PAL_REDEFINES_INC ${GENERATED_INCLUDE_DIR}/palredefines.inc)
-        add_custom_command(
-            OUTPUT ${PAL_REDEFINES_INC}
-            COMMAND ${REDEFINES_FILE_SCRIPT} ${DEF_SOURCES} ${JUMP_INSTRUCTION} "" DAC_ > ${PAL_REDEFINES_INC}
-            DEPENDS ${DEF_SOURCES} ${REDEFINES_FILE_SCRIPT}
-            COMMENT "Generating PAL redefines file -> ${PAL_REDEFINES_INC}"
-            VERBATIM
-        )
+        if (CLR_CMAKE_HOST_ARCH_POWERPC64)
+          add_custom_command(
+              OUTPUT ${PAL_REDEFINES_INC}
+              COMMAND ${REDEFINES_FILE_SCRIPT} ${DEF_SOURCES} ${JUMP_INSTRUCTION} "" DAC_ ${CLR_CMAKE_HOST_ARCH} > ${PAL_REDEFINES_INC}
+              DEPENDS ${DEF_SOURCES} ${REDEFINES_FILE_SCRIPT}
+              COMMENT "Generating PAL redefines file -> ${PAL_REDEFINES_INC}"
+              VERBATIM
+          )
+        else()
+          add_custom_command(
+              OUTPUT ${PAL_REDEFINES_INC}
+              COMMAND ${REDEFINES_FILE_SCRIPT} ${DEF_SOURCES} ${JUMP_INSTRUCTION} "" DAC_ > ${PAL_REDEFINES_INC}
+              DEPENDS ${DEF_SOURCES} ${REDEFINES_FILE_SCRIPT}
+              COMMENT "Generating PAL redefines file -> ${PAL_REDEFINES_INC}"
+              VERBATIM
+          )
+        endif()
         add_custom_target(pal_redefines_file DEPENDS ${PAL_REDEFINES_INC})
 
         # Generate the libredefines.inc file for the DAC to export the prefixed APIs (DAC_foo to foo)
         set(LIB_REDEFINES_INC ${GENERATED_INCLUDE_DIR}/libredefines.inc)
-        add_custom_command(
-            OUTPUT ${LIB_REDEFINES_INC}
-            COMMAND ${REDEFINES_FILE_SCRIPT} ${DEF_SOURCES} ${JUMP_INSTRUCTION} DAC_ > ${LIB_REDEFINES_INC}
-            DEPENDS ${DEF_SOURCES} ${REDEFINES_FILE_SCRIPT}
-            COMMENT "Generating DAC export redefines file -> ${LIB_REDEFINES_INC}"
-        )
+        if (CLR_CMAKE_HOST_ARCH_POWERPC64)
+          add_custom_command(
+              OUTPUT ${LIB_REDEFINES_INC}
+              COMMAND ${REDEFINES_FILE_SCRIPT} ${DEF_SOURCES} ${JUMP_INSTRUCTION} DAC_ "" ${CLR_CMAKE_HOST_ARCH} > ${LIB_REDEFINES_INC}
+              DEPENDS ${DEF_SOURCES} ${REDEFINES_FILE_SCRIPT}
+              COMMENT "Generating DAC export redefines file -> ${LIB_REDEFINES_INC}"
+              VERBATIM
+          )
+        else()
+          add_custom_command(
+              OUTPUT ${LIB_REDEFINES_INC}
+              COMMAND ${REDEFINES_FILE_SCRIPT} ${DEF_SOURCES} ${JUMP_INSTRUCTION} DAC_ > ${LIB_REDEFINES_INC}
+              DEPENDS ${DEF_SOURCES} ${REDEFINES_FILE_SCRIPT}
+              COMMENT "Generating DAC export redefines file -> ${LIB_REDEFINES_INC}"
+              VERBATIM
+          )
+	endif()
         add_custom_target(lib_redefines_inc DEPENDS ${LIB_REDEFINES_INC})
 
         # Add lib redefines file to DAC
