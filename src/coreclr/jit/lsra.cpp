@@ -857,8 +857,11 @@ LinearScan::LinearScan(Compiler* theCompiler)
     // in instructions like addi, add, etc., it is treated as constant 0 instead of register contents.
     // This prevents infinite loops like: addi r0, r0, 1 => r0 = 0 + 1 = 1 (always 1, not incrementing)
     // Also exclude R1 (SP) as it's the stack pointer.
+    // Also exclude R2 (TOC pointer): codegen reloads it from the linkage area after every call
+    // (including write-barrier helper calls whose LSRA kill set does not cover R2), so a value
+    // living in R2 across a call would be silently overwritten.
     // R31 (FP) is already excluded via rsMaskResvd when frame pointer is needed.
-    availableIntRegs = (RBM_ALLINT & ~(RBM_R0 | RBM_SP) & ~compiler->codeGen->regSet.rsMaskResvd).GetIntRegSet();
+    availableIntRegs = (RBM_ALLINT & ~(RBM_R0 | RBM_SP | RBM_R2) & ~compiler->codeGen->regSet.rsMaskResvd).GetIntRegSet();
 #else
     availableIntRegs = (RBM_ALLINT & ~compiler->codeGen->regSet.rsMaskResvd).GetIntRegSet();
 #endif

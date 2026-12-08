@@ -9855,6 +9855,14 @@ void Compiler::impImportBlockCode(BasicBlock* block)
                             maxSize = JitConfig.JitStackAllocToLocalSize();
 #endif // DEBUG
 
+#ifdef TARGET_POWERPC64
+                            // PPC64 genLclHeap relocates the whole frame (all locals move down), so a pointer to
+                            // a frame local that was taken before a later localloc (e.g. a stackalloc converted
+                            // to a local and stored in a NumberBuffer) would go stale. Real localloc blocks are
+                            // not relocated by later locallocs, so never convert to a frame local.
+                            maxSize = 0;
+#endif // TARGET_POWERPC64
+
                             if (allocSize <= maxSize)
                             {
                                 const unsigned stackallocAsLocal = lvaGrabTemp(false DEBUGARG("stackallocLocal"));

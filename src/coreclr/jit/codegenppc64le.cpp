@@ -382,9 +382,12 @@ BAILOUT:
         emit->emitIns_S_R(INS_std, EA_PTRSIZE, REG_FPBASE, compiler->lvaInlinedPInvokeFrameVar,
                           callFrameInfo.offsetOfCalleeSavedFP);
 
-        // If the frame was pushed onto the thread's frame list (e.g., IL stubs link it in prolog),
+        // If the frame was pushed onto the thread's frame list (IL stubs link it in prolog),
         // update Thread->m_pFrame to point to the relocated InlinedCallFrame.
-        if (compiler->info.compLvFrameListRoot != BAD_VAR_NUM)
+        // Non-stub methods (USE_PER_FRAME_PINVOKE_INIT) only link the frame around each P/Invoke call,
+        // so it is not on the Frame list here and must not be pushed.
+        if ((compiler->info.compLvFrameListRoot != BAD_VAR_NUM) &&
+            compiler->opts.jitFlags->IsSet(JitFlags::JIT_FLAG_IL_STUB))
         {
             regNumber regTCB       = REG_R12;
             regNumber regFrameAddr = REG_R0;
@@ -1144,9 +1147,20 @@ void CodeGen::genCodeForBitCast(GenTreeOp* treeNode)
 
         if (!srcFlt)
         {
-            // GPR → FPR: store the 64-bit integer word, then load as FP bits.
-            emit->emitIns_R_R_I(INS_std, EA_8BYTE, srcReg, REG_SPBASE, tmpOffset);
-            emit->emitIns_R_R_I(INS_lfd, EA_8BYTE, targetReg, REG_SPBASE, tmpOffset);
+            if (targetType == TYP_FLOAT)
+            {
+                // GPR → FPR (float32): store the 32-bit pattern and load it with lfs,
+                // which widens the single to the FPR's internal double format.
+                // Using std/lfd here would read 0x00000000_3F800000 as a denormal double.
+                emit->emitIns_R_R_I(INS_stw, EA_4BYTE, srcReg, REG_SPBASE, tmpOffset);
+                emit->emitIns_R_R_I(INS_lfs, EA_4BYTE, targetReg, REG_SPBASE, tmpOffset);
+            }
+            else
+            {
+                // GPR → FPR (float64): store the 64-bit integer word, then load as FP bits.
+                emit->emitIns_R_R_I(INS_std, EA_8BYTE, srcReg, REG_SPBASE, tmpOffset);
+                emit->emitIns_R_R_I(INS_lfd, EA_8BYTE, targetReg, REG_SPBASE, tmpOffset);
+            }
         }
         else
         {

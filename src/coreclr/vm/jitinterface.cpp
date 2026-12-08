@@ -10662,6 +10662,18 @@ void* CEEJitInfo::getHelperFtn(CorInfoHelpFunc    ftnNum,         /* IN  */
                 }
             }
 
+#ifdef TARGET_POWERPC64
+            // The helper method may not be versionable with a precode (no FixupPrecode was created for it).
+            // In that case its entry point is the method's own code (or its temporary entry point), not a
+            // precode, so GetPrecode()/GetTargetSlot() would compute a bogus indirection cell
+            // (entry point + stub page size). Call the helper's callable address directly instead.
+            if (!helperMD->HasPrecode())
+            {
+                result = (LPVOID)helperMD->GetMultiCallableAddrOfCode();
+                goto exit;
+            }
+#endif // TARGET_POWERPC64
+
             Precode* pPrecode = helperMD->GetPrecode();
             _ASSERTE(pPrecode->GetType() == PRECODE_FIXUP);
             *ppIndirection = ((FixupPrecode*)pPrecode)->GetTargetSlot();

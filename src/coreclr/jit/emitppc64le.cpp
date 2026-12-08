@@ -3579,6 +3579,8 @@ const char* emitter::emitDisInsName(code_t code, const BYTE* addr, instrDesc* id
             return "???     ";
     }
 }
+#endif // DEBUG
+
 void emitter::emitIns_J(instruction ins, BasicBlock* dst, int instrCount)
 {
     insFormat fmt = IF_NONE;
@@ -3738,6 +3740,7 @@ void emitter::emitDispInsHex(instrDesc* id, BYTE* code, size_t sz)
  *  pseudo-instruction.
  */
 
+#ifdef DEBUG
 void emitter::emitDispIns(
 		    instrDesc* id, bool isNew, bool doffs, bool asmfm, unsigned offset, BYTE* pCode, size_t sz, insGroup* ig)
 {
@@ -3866,6 +3869,7 @@ void emitter::emitDispIns(
     
     printf("\n");
 }
+#endif // DEBUG
 
 //------------------------------------------------------------------------
 // emitInsSize: Returns the size in bytes of the given instruction descriptor
@@ -4081,5 +4085,4 @@ void emitter::emitStoreSimd12ToLclOffset(unsigned varNum, unsigned offset, regNu
     _ASSERTE(!"NYI");
 }
 #endif // FEATURE_SIMD
-#endif
 #endif //TARGET_POWERPC64

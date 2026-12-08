@@ -911,6 +911,8 @@ bool CanJITOptimizeTLSAccess()
     bool optimizeThreadStaticAccess = false;
 #if defined(TARGET_ARM)
     // Optimization is disabled for linux/windows arm
+#elif defined(TARGET_POWERPC64)
+    // Optimization is disabled for ppc64le (JIT has no inline TLS expansion)
 #elif !defined(TARGET_WINDOWS) && defined(TARGET_X86)
     // Optimization is disabled for linux/x86
 #elif defined(TARGET_LINUX_MUSL) && defined(TARGET_ARM64)

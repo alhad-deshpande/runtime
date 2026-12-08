@@ -393,9 +393,9 @@ GenTree* Compiler::fgMorphExpandCast(GenTreeCast* tree)
                 switch (dstType)
                 {
                     case TYP_INT:
-#ifdef TARGET_XARCH
+#if defined(TARGET_XARCH) || defined(TARGET_POWERPC64)
                         return fgMorphCastIntoHelper(tree, CORINFO_HELP_DBL2INT, oper);
-#endif // TARGET_XARCH
+#endif // TARGET_XARCH || TARGET_POWERPC64
                         return nullptr;
 
                     case TYP_UINT:
