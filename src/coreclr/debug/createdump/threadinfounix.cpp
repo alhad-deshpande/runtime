@@ -246,7 +246,8 @@ ThreadInfo::GetThreadContext(uint32_t flags, CONTEXT* context) const
         }
 
         context->Fpscr = m_snapshot.m_fpRegisters.fpscr;
-    }#else
+    }
+#else
 #error Platform not supported
 #endif
 }

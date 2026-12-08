@@ -7397,6 +7397,10 @@ void CodeGen::genPatchpoint(GenTreeOp* treeNode)
     GetEmitter()->emitIns_R_R_I(INS_jirl, EA_PTRSIZE, REG_R0, REG_INTRET, 0);
 #elif defined(TARGET_RISCV64)
     GetEmitter()->emitIns_R_R_I(INS_jalr, EA_PTRSIZE, REG_R0, REG_INTRET, 0);
+#elif defined(TARGET_POWERPC64)
+    GetEmitter()->emitIns_Mov(INS_mov, EA_PTRSIZE, REG_R12, REG_INTRET, /* canSkip */ false);
+    GetEmitter()->emitIns_R(INS_mtctr, EA_PTRSIZE, REG_R12);
+    GetEmitter()->emitIns(INS_bctr);
 #else
 #error "Unsupported target architecture for GT_PATCHPOINT"
 #endif

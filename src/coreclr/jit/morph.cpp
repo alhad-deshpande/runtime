@@ -354,7 +354,7 @@ GenTree* Compiler::fgMorphExpandCast(GenTreeCast* tree)
                                                                  NI_System_Math_MinNative, nullptr R2RARG(nullEntry));
 #endif // FEATURE_HW_INTRINSICS && !TARGET_WASMARCH
             }
-#elif defined(TARGET_ARM) || defined(TARGET_RISCV64) || defined(TARGET_LOONGARCH64)
+#elif defined(TARGET_ARM) || defined(TARGET_RISCV64) || defined(TARGET_LOONGARCH64) || defined(TARGET_POWERPC64)
             // Integer-domain clamp is applied after R -> int below.
 #else
 #error "New JIT target: add saturating float-to-small-int support. Either add a float-domain clamp " \

@@ -477,7 +477,7 @@ void emitter::emitIns_R_S(instruction ins, emitAttr attr, regNumber reg1, int va
 
     /* Figure out the variable's frame position */
     bool    FPbased;
-    int     base = emitComp->lvaFrameAddress(varx, &FPbased);
+    int     base = m_compiler->lvaFrameAddress(varx, &FPbased);
     int     disp = base + offs;
     ssize_t imm  = disp;
 
@@ -684,7 +684,7 @@ void emitter::emitIns_S_R(instruction ins, emitAttr attr, regNumber reg1, int va
 
     /* Figure out the variable's frame position */
     bool FPbased;
-    int base = emitComp->lvaFrameAddress(varx, &FPbased);
+    int base = m_compiler->lvaFrameAddress(varx, &FPbased);
     int disp = base + offs;
     ssize_t imm = disp;
 
@@ -967,8 +967,8 @@ void emitter::emitIns_Call(EmitCallType          callType,
 #ifdef DEBUG
     if (EMIT_GC_VERBOSE)
     {
-        printf("Call: GCvars=%s ", VarSetOps::ToString(emitComp, ptrVars));
-        dumpConvertedVarSet(emitComp, ptrVars);
+        printf("Call: GCvars=%s ", VarSetOps::ToString(m_compiler, ptrVars));
+        dumpConvertedVarSet(m_compiler, ptrVars);
         printf(", gcrefRegs=");
         printRegMaskInt(gcrefRegs);
         emitDispRegSet(gcrefRegs);
@@ -980,7 +980,7 @@ void emitter::emitIns_Call(EmitCallType          callType,
 #endif
 
     /* Managed RetVal: emit sequence point for the call */
-    if (emitComp->opts.compDbgInfo && di.GetLocation().IsValid())
+    if (m_compiler->opts.compDbgInfo && di.GetLocation().IsValid())
     {
         codeGen->genIPmappingAdd(IPmappingDscKind::Normal, di, false);
     }
@@ -998,7 +998,6 @@ void emitter::emitIns_Call(EmitCallType          callType,
     if (callType == EC_INDIR_R)
     {
         /* Indirect call, virtual calls */
-
         id = emitNewInstrCallInd(argCnt, 0 /* disp */, ptrVars, gcrefRegs, byrefRegs, retSize, secondRetSize);
     }
     else
@@ -1033,7 +1032,7 @@ void emitter::emitIns_Call(EmitCallType          callType,
         byrefRegs |= RBM_INTRET_1;
     }
 
-    VarSetOps::Assign(emitComp, emitThisGCrefVars, ptrVars);
+    VarSetOps::Assign(m_compiler, emitThisGCrefVars, ptrVars);
     emitThisGCrefRegs = gcrefRegs;
     emitThisByrefRegs = byrefRegs;
 
@@ -1091,7 +1090,7 @@ void emitter::emitIns_Call(EmitCallType          callType,
 
         id->idAddr()->iiaAddr = (BYTE*)addr;
 
-        if (emitComp->opts.compReloc)
+        if (m_compiler->opts.compReloc)
         {
             id->idSetIsDspReloc();
         }
@@ -1103,7 +1102,7 @@ void emitter::emitIns_Call(EmitCallType          callType,
         if (id->idIsLargeCall())
         {
             printf("[%02u] Rec call GC vars = %s\n", id->idDebugOnlyInfo()->idNum,
-                   VarSetOps::ToString(emitComp, ((instrDescCGCA*)id)->idcGCvars));
+                   VarSetOps::ToString(m_compiler, ((instrDescCGCA*)id)->idcGCvars));
         }
     }
 #endif
@@ -2014,10 +2013,10 @@ void emitter::emitIns_R_L(instruction ins, emitAttr attr, BasicBlock* dst, regNu
         id->idInsFmt(IF_RI_1E);   // ← long-range marker
         id->idjShort    = false;
         id->idAddr()->iiaBBlabel = dst;
-        id->idjKeepLong = emitComp->fgInDifferentRegions(emitComp->compCurBB, dst);
+        id->idjKeepLong = m_compiler->fgInDifferentRegions(m_compiler->compCurBB, dst);
 
 #ifdef DEBUG
-        if (emitComp->compCurBB->KindIs(BBJ_EHCATCHRET))
+        if (m_compiler->compCurBB->KindIs(BBJ_EHCATCHRET))
             id->idDebugOnlyInfo()->idCatchRet = true;
 #endif
 
@@ -2043,10 +2042,10 @@ void emitter::emitIns_R_L(instruction ins, emitAttr attr, BasicBlock* dst, regNu
         id->idInsFmt(IF_RI_1C);   // ← short marker
         id->idjShort    = false;
         id->idAddr()->iiaBBlabel = dst;
-        id->idjKeepLong = emitComp->fgInDifferentRegions(emitComp->compCurBB, dst);
+        id->idjKeepLong = m_compiler->fgInDifferentRegions(m_compiler->compCurBB, dst);
 
 #ifdef DEBUG
-        if (emitComp->compCurBB->KindIs(BBJ_EHCATCHRET))
+        if (m_compiler->compCurBB->KindIs(BBJ_EHCATCHRET))
             id->idDebugOnlyInfo()->idCatchRet = true;
 #endif
 
@@ -2330,7 +2329,7 @@ void emitter::emitInsLoadStoreOp(instruction ins, emitAttr attr, regNumber dataR
             // no logic here to track local variable lifetime changes, like we do in the contained case
             // above. E.g., for a `std r0,[r1]` for byref `r1` to local `V01`, we won't store the local
             // `V01` and so the emitter can't update the GC lifetime for `V01` if this is a variable birth.
-            LclVarDsc* varDsc = emitComp->lvaGetDesc(addr->AsLclVarCommon());
+            LclVarDsc* varDsc = m_compiler->lvaGetDesc(addr->AsLclVarCommon());
             assert(!varDsc->lvTracked);
         }
 #endif // DEBUG
@@ -2360,7 +2359,7 @@ unsigned emitter::emitOutputCall(BYTE* dst, instrDesc* id)
         instrDescCGCA* idCall = (instrDescCGCA*)id;
         gcrefRegs             = idCall->idcGcrefRegs;
         byrefRegs             = idCall->idcByrefRegs;
-        VarSetOps::Assign(emitComp, GCvars, idCall->idcGCvars);
+        VarSetOps::Assign(m_compiler, GCvars, idCall->idcGCvars);
     }
     else
     {
@@ -2369,7 +2368,7 @@ unsigned emitter::emitOutputCall(BYTE* dst, instrDesc* id)
 
         gcrefRegs = emitDecodeCallGCregs(id);
         byrefRegs = 0;
-        VarSetOps::AssignNoCopy(emitComp, GCvars, VarSetOps::MakeEmpty(emitComp));
+        VarSetOps::AssignNoCopy(m_compiler, GCvars, VarSetOps::MakeEmpty(m_compiler));
     }
 
     /* We update the GC info before the call as the variables cannot be
@@ -2382,7 +2381,7 @@ unsigned emitter::emitOutputCall(BYTE* dst, instrDesc* id)
 
 #ifdef DEBUG
     // Output any delta in GC variable info, corresponding to the before-call GC var updates done above.
-    if (EMIT_GC_VERBOSE || emitComp->opts.disasmWithGC)
+    if (EMIT_GC_VERBOSE || m_compiler->opts.disasmWithGC)
     {
         emitDispGCVarDelta();
     }
@@ -2707,7 +2706,7 @@ size_t emitter::emitOutputInstr(insGroup* ig, instrDesc* id, BYTE** dp)
                 CORINFO_FIELD_HANDLE fldHnd = id->idAddr()->iiaFieldHnd;
                 
                 // Get data offset (could be jump table or method start)
-                int dataOffs = emitComp->eeGetJitDataOffs(fldHnd);
+                int dataOffs = m_compiler->eeGetJitDataOffs(fldHnd);
                 
                 // Calculate current code offset
                 size_t currentCodeOffset = dst - emitCodeBlock;
@@ -2720,7 +2719,7 @@ size_t emitter::emitOutputInstr(insGroup* ig, instrDesc* id, BYTE** dp)
                 {
                     // Special case: -1 or sentinel means fgFirstBB (first basic block)
                     // Jump table offsets are relative to fgFirstBB, not method start
-                    insGroup* igFirst = (insGroup*)emitCodeGetCookie(emitComp->fgFirstBB);
+                    insGroup* igFirst = (insGroup*)emitCodeGetCookie(m_compiler->fgFirstBB);
                     targetOffset = igFirst->igOffs;
                 }
                 else
@@ -2818,7 +2817,7 @@ size_t emitter::emitOutputInstr(insGroup* ig, instrDesc* id, BYTE** dp)
                 CORINFO_FIELD_HANDLE fldHnd = id->idAddr()->iiaFieldHnd;
                 
                 // Get data offset (could be jump table or method start)
-                int dataOffs = emitComp->eeGetJitDataOffs(fldHnd);
+                int dataOffs = m_compiler->eeGetJitDataOffs(fldHnd);
                 
                 // Calculate current code offset
                 size_t currentCodeOffset = dst - emitCodeBlock;
@@ -2831,7 +2830,7 @@ size_t emitter::emitOutputInstr(insGroup* ig, instrDesc* id, BYTE** dp)
                 {
                     // Special case: -1 or sentinel means fgFirstBB (first basic block)
                     // Jump table offsets are relative to fgFirstBB, not method start
-                    insGroup* igFirst = (insGroup*)emitCodeGetCookie(emitComp->fgFirstBB);
+                    insGroup* igFirst = (insGroup*)emitCodeGetCookie(m_compiler->fgFirstBB);
                     targetOffset = igFirst->igOffs;
                 }
                 else
@@ -3397,7 +3396,7 @@ size_t emitter::emitOutputInstr(insGroup* ig, instrDesc* id, BYTE** dp)
        int      varNum = id->idAddr()->iiaLclVar.lvaVarNum();
        unsigned ofs    = AlignDown(id->idAddr()->iiaLclVar.lvaOffset(), TARGET_POINTER_SIZE);
        bool     FPbased;
-       int      adr = emitComp->lvaFrameAddress(varNum, &FPbased);
+       int      adr = m_compiler->lvaFrameAddress(varNum, &FPbased);
        if (id->idGCref() != GCT_NONE)
        {
            emitGCvarLiveUpd(adr + ofs, varNum, id->idGCref(), dst DEBUG_ARG(varNum));
@@ -3409,7 +3408,7 @@ size_t emitter::emitOutputInstr(insGroup* ig, instrDesc* id, BYTE** dp)
            if (varNum >= 0)
            {
                // "Regular" (non-spill-temp) local.
-               vt = var_types(emitComp->lvaTable[varNum].lvType);
+               vt = var_types(m_compiler->lvaTable[varNum].lvType);
            }
            else
            {
@@ -3638,10 +3637,10 @@ void emitter::emitIns_J(instruction ins, BasicBlock* dst, int instrCount)
         id->idAddr()->iiaBBlabel = dst;
 
         // The target needs to be relocated if in different regions
-        id->idjKeepLong = emitComp->fgInDifferentRegions(emitComp->compCurBB, dst);
+        id->idjKeepLong = m_compiler->fgInDifferentRegions(m_compiler->compCurBB, dst);
 
 #ifdef DEBUG
-        if (emitComp->opts.compLongAddress) // Force long branches
+        if (m_compiler->opts.compLongAddress) // Force long branches
         {
             id->idjKeepLong = true;
         }
@@ -3744,7 +3743,7 @@ void emitter::emitDispInsHex(instrDesc* id, BYTE* code, size_t sz)
 void emitter::emitDispIns(
 		    instrDesc* id, bool isNew, bool doffs, bool asmfm, unsigned offset, BYTE* pCode, size_t sz, insGroup* ig)
 {
-    if (!emitComp->verbose)
+    if (!m_compiler->verbose)
         return;
 
     code_t code = 0;
@@ -3890,7 +3889,7 @@ size_t emitter::emitInsSize(instrDesc* id)
 void emitter::emitJumpDistBind()
 {
 #ifdef DEBUG
-    if (emitComp->verbose)
+    if (m_compiler->verbose)
     {
         printf("*************** In emitJumpDistBind() for PowerPC64LE\n");
     }
@@ -3994,7 +3993,7 @@ void emitter::emitJumpDistBind()
         }
         
 #ifdef DEBUG
-        if (emitComp->verbose)
+        if (m_compiler->verbose)
         {
             printf("Jump at offset 0x%04X to offset 0x%04X, distance = %d bytes\n",
                    srcOffs, dstOffs, jmpDist);

@@ -128,7 +128,7 @@ target_ssize_t CodeGen::genStackPointerConstantAdjustmentLoopWithProbe(ssize_t s
 void CodeGen::genLclHeap(GenTree* tree)
 {
     assert(tree->OperGet() == GT_LCLHEAP);
-    assert(compiler->compLocallocUsed);
+    assert(m_compiler->compLocallocUsed);
 
     emitter*  emit      = GetEmitter();
     GenTree*  size      = tree->AsOp()->gtOp1;
@@ -311,7 +311,7 @@ void CodeGen::genLclHeap(GenTree* tree)
             genInstrWithConstant(INS_addi, EA_PTRSIZE, targetReg, REG_SPBASE,
                                  (ssize_t)(totalFrameSize - 8), regCtr);
 
-            if (amount <= compiler->getUnrollThreshold(Compiler::UnrollKind::Memset))
+            if (amount <= m_compiler->getUnrollThreshold(Compiler::UnrollKind::Memset))
             {
                 for (ssize_t off = 0; off < (ssize_t)amount; off += REGSIZE_BYTES)
                     emit->emitIns_R_R_I(INS_std, EA_PTRSIZE, REG_R0, targetReg, off);
@@ -371,32 +371,32 @@ BAILOUT:
     // If the method uses an InlinedCallFrame (e.g. IL stubs for P/Invoke) and the frame
     // was relocated by localloc, we must update the InlinedCallFrame fields and Thread->m_pFrame
     // to point to the relocated frame on the new stack.
-    if (compiler->lvaInlinedPInvokeFrameVar != BAD_VAR_NUM)
+    if (m_compiler->lvaInlinedPInvokeFrameVar != BAD_VAR_NUM)
     {
-        const CORINFO_EE_INFO*                       eeInfo        = compiler->eeGetEEInfo();
+        const CORINFO_EE_INFO*                       eeInfo        = m_compiler->eeGetEEInfo();
         const CORINFO_EE_INFO::InlinedCallFrameInfo& callFrameInfo = eeInfo->inlinedCallFrameInfo;
 
         // Update InlinedCallFrame.m_pCallSiteSP and m_pCalleeSavedFP to the new stack/frame base.
-        emit->emitIns_S_R(INS_std, EA_PTRSIZE, REG_SPBASE, compiler->lvaInlinedPInvokeFrameVar,
+        emit->emitIns_S_R(INS_std, EA_PTRSIZE, REG_SPBASE, m_compiler->lvaInlinedPInvokeFrameVar,
                           callFrameInfo.offsetOfCallSiteSP);
-        emit->emitIns_S_R(INS_std, EA_PTRSIZE, REG_FPBASE, compiler->lvaInlinedPInvokeFrameVar,
+        emit->emitIns_S_R(INS_std, EA_PTRSIZE, REG_FPBASE, m_compiler->lvaInlinedPInvokeFrameVar,
                           callFrameInfo.offsetOfCalleeSavedFP);
 
         // If the frame was pushed onto the thread's frame list (IL stubs link it in prolog),
         // update Thread->m_pFrame to point to the relocated InlinedCallFrame.
         // Non-stub methods (USE_PER_FRAME_PINVOKE_INIT) only link the frame around each P/Invoke call,
         // so it is not on the Frame list here and must not be pushed.
-        if ((compiler->info.compLvFrameListRoot != BAD_VAR_NUM) &&
-            compiler->opts.jitFlags->IsSet(JitFlags::JIT_FLAG_IL_STUB))
+        if ((m_compiler->info.compLvFrameListRoot != BAD_VAR_NUM) &&
+            m_compiler->opts.jitFlags->IsSet(JitFlags::JIT_FLAG_IL_STUB))
         {
             regNumber regTCB       = REG_R12;
             regNumber regFrameAddr = REG_R0;
 
             // regTCB = Thread* (loaded from compLvFrameListRoot local)
-            emit->emitIns_R_S(INS_ld, EA_PTRSIZE, regTCB, compiler->info.compLvFrameListRoot, 0);
+            emit->emitIns_R_S(INS_ld, EA_PTRSIZE, regTCB, m_compiler->info.compLvFrameListRoot, 0);
 
             // regFrameAddr = &InlinedCallFrame (r31 + inlinedFrameOffset + offsetOfFrameVptr)
-            emit->emitIns_R_S(INS_addi, EA_PTRSIZE, regFrameAddr, compiler->lvaInlinedPInvokeFrameVar,
+            emit->emitIns_R_S(INS_addi, EA_PTRSIZE, regFrameAddr, m_compiler->lvaInlinedPInvokeFrameVar,
                               callFrameInfo.offsetOfFrameVptr);
 
             // Thread->m_pFrame = regFrameAddr
@@ -432,7 +432,7 @@ void CodeGen::genSetRegToConst(regNumber targetReg, var_types targetType, GenTre
 
             // TODO-CQ: Currently we cannot do this for all handles because of
             // https://github.com/dotnet/runtime/issues/60712
-            if (con->ImmedValNeedsReloc(compiler))
+            if (con->ImmedValNeedsReloc(m_compiler))
             {
                 attr = EA_SET_FLG(attr, EA_CNS_RELOC_FLG);
             }
@@ -517,7 +517,7 @@ void CodeGen::genSetRegToConst(regNumber targetReg, var_types targetType, GenTre
 //
 void CodeGen::genCodeForJTrue(GenTreeOp* jtrue)
 {
-    assert(compiler->compCurBB->KindIs(BBJ_COND));
+    assert(m_compiler->compCurBB->KindIs(BBJ_COND));
 
     GenTree*  op  = jtrue->gtGetOp1();
     regNumber reg = genConsumeReg(op);
@@ -526,11 +526,11 @@ void CodeGen::genCodeForJTrue(GenTreeOp* jtrue)
     GetEmitter()->emitIns_R_I(INS_cmpdi, emitActualTypeSize(op), reg, 0);
 
     // bne cr0, TrueTarget — branch if reg != 0 (i.e. condition was true)
-    inst_JMP(EJ_ne, compiler->compCurBB->GetTrueTarget());
+    inst_JMP(EJ_ne, m_compiler->compCurBB->GetTrueTarget());
 
     // If we cannot fall through to the false target, emit an unconditional jump.
-    BasicBlock* falseTarget = compiler->compCurBB->GetFalseTarget();
-    if (!compiler->compCurBB->CanRemoveJumpToTarget(falseTarget, compiler))
+    BasicBlock* falseTarget = m_compiler->compCurBB->GetFalseTarget();
+    if (!m_compiler->compCurBB->CanRemoveJumpToTarget(falseTarget, m_compiler))
     {
         inst_JMP(EJ_jmp, falseTarget);
     }
@@ -682,10 +682,10 @@ void CodeGen::genCodeForTreeNode(GenTree* treeNode)
     // This is important because LSRA ensures that any necessary copies will be
     // handled correctly.
     lastConsumedNode = nullptr;
-    if (compiler->verbose)
+    if (m_compiler->verbose)
     {
         unsigned seqNum = treeNode->gtSeqNum; // Useful for setting a conditional break in Visual Studio
-        compiler->gtDispLIRNode(treeNode, "Generating: ");
+        m_compiler->gtDispLIRNode(treeNode, "Generating: ");
     }
 #endif // DEBUG
 
@@ -879,7 +879,7 @@ void CodeGen::genCodeForTreeNode(GenTree* treeNode)
 
 	case GT_CATCH_ARG:
 
-	           noway_assert(handlerGetsXcptnObj(compiler->compCurBB->bbCatchTyp));
+	           noway_assert(handlerGetsXcptnObj(m_compiler->compCurBB->bbCatchTyp));
 
 	           /* Catch arguments get passed in a register. genCodeForBBlist()
 	              would have marked it as holding a GC object, but not used. */
@@ -913,7 +913,7 @@ void CodeGen::genCodeForTreeNode(GenTree* treeNode)
             // PInvoke call boundary. Argument registers holding managed refs are
             // the only permitted survivors at this point.
             noway_assert(((gcInfo.gcRegGCrefSetCur | gcInfo.gcRegByrefSetCur) &
-                          ~fullIntArgRegMask(compiler->info.compCallConv)) == 0);
+                          ~fullIntArgRegMask(m_compiler->info.compCallConv)) == 0);
 #ifdef PSEUDORANDOM_NOP_INSERTION
             // The runtime requires predictable codegen at PInvoke boundaries for
             // safe-point patching.
@@ -1118,7 +1118,7 @@ void CodeGen::genCodeForBitCast(GenTreeOp* treeNode)
         // bit-pattern we want to load directly into targetReg.
         assert(op1->OperIs(GT_LCL_VAR));
         unsigned    lclNum  = op1->AsLclVarCommon()->GetLclNum();
-        instruction loadIns = ins_Load(targetType, compiler->isSIMDTypeLocalAligned(lclNum));
+        instruction loadIns = ins_Load(targetType, m_compiler->isSIMDTypeLocalAligned(lclNum));
         GetEmitter()->emitIns_R_S(loadIns, emitTypeSize(targetType), targetReg, lclNum, 0);
         genProduceReg(treeNode);
         return;
@@ -1299,7 +1299,7 @@ void CodeGen::genCodeForDivMod(GenTreeOp* treeNode)
 
     genConsumeOperands(treeNode);
 
-    ExceptionSetFlags exceptions = treeNode->OperExceptions(compiler);
+    ExceptionSetFlags exceptions = treeNode->OperExceptions(m_compiler);
 
     //
     // ── Divide-by-zero check ──────────────────────────────────────────────────
@@ -2030,14 +2030,14 @@ void CodeGen::genCodeForBswap(GenTree* tree)
 //
 void CodeGen::genSetGSSecurityCookie(regNumber initReg, bool* pInitRegZeroed)
 {
-    assert(compiler->compGeneratingProlog);
+    assert(m_compiler->compGeneratingProlog);
 
-    if (!compiler->getNeedsGSSecurityCookie())
+    if (!m_compiler->getNeedsGSSecurityCookie())
     {
         return;
     }
 
-    if (compiler->opts.IsOSR() && compiler->info.compPatchpointInfo->HasSecurityCookie())
+    if (m_compiler->opts.IsOSR() && m_compiler->info.compPatchpointInfo->HasSecurityCookie())
     {
         // Cookie was already initialised on the original frame.
         return;
@@ -2045,21 +2045,21 @@ void CodeGen::genSetGSSecurityCookie(regNumber initReg, bool* pInitRegZeroed)
 
     emitter* emit = GetEmitter();
 
-    if (compiler->gsGlobalSecurityCookieAddr == nullptr)
+    if (m_compiler->gsGlobalSecurityCookieAddr == nullptr)
     {
         // Compile-time constant: load the value and store it to the stack slot.
-        noway_assert(compiler->gsGlobalSecurityCookieVal != 0);
-        instGen_Set_Reg_To_Imm(EA_PTRSIZE, initReg, compiler->gsGlobalSecurityCookieVal);
-        emit->emitIns_S_R(INS_std, EA_PTRSIZE, initReg, compiler->lvaGSSecurityCookie, 0);
+        noway_assert(m_compiler->gsGlobalSecurityCookieVal != 0);
+        instGen_Set_Reg_To_Imm(EA_PTRSIZE, initReg, m_compiler->gsGlobalSecurityCookieVal);
+        emit->emitIns_S_R(INS_std, EA_PTRSIZE, initReg, m_compiler->lvaGSSecurityCookie, 0);
     }
     else
     {
         // NGen / R2R: the cookie lives at a runtime address; load the pointer,
         // dereference it, then store the value to the stack slot.
         instGen_Set_Reg_To_Imm(EA_HANDLE_CNS_RELOC, initReg,
-                               (ssize_t)compiler->gsGlobalSecurityCookieAddr);
+                               (ssize_t)m_compiler->gsGlobalSecurityCookieAddr);
         emit->emitIns_R_R_I(INS_ld, EA_PTRSIZE, initReg, initReg, 0);
-        emit->emitIns_S_R(INS_std, EA_PTRSIZE, initReg, compiler->lvaGSSecurityCookie, 0);
+        emit->emitIns_S_R(INS_std, EA_PTRSIZE, initReg, m_compiler->lvaGSSecurityCookie, 0);
     }
 
     *pInitRegZeroed = false;
@@ -2071,7 +2071,7 @@ void CodeGen::genSetGSSecurityCookie(regNumber initReg, bool* pInitRegZeroed)
 //
 void CodeGen::genEmitGSCookieCheck(bool pushReg)
 {
-    noway_assert(compiler->gsGlobalSecurityCookieAddr || compiler->gsGlobalSecurityCookieVal);
+    noway_assert(m_compiler->gsGlobalSecurityCookieAddr || m_compiler->gsGlobalSecurityCookieVal);
 
     assert(GetEmitter()->emitGCDisabled());
 
@@ -2082,23 +2082,23 @@ void CodeGen::genEmitGSCookieCheck(bool pushReg)
     regNumber regGSConst = REG_GSCOOKIE_TMP_0; // R12 — call-target scratch, not an arg reg, not VSD cell
     regNumber regGSValue = REG_GSCOOKIE_TMP_1; // R11 — frame-loaded value only, dead after cmpd
 
-    if (compiler->gsGlobalSecurityCookieAddr == nullptr)
+    if (m_compiler->gsGlobalSecurityCookieAddr == nullptr)
     {
         // Compile-time constant cookie: load the value directly.
-        instGen_Set_Reg_To_Imm(EA_PTRSIZE, regGSConst, compiler->gsGlobalSecurityCookieVal);
+        instGen_Set_Reg_To_Imm(EA_PTRSIZE, regGSConst, m_compiler->gsGlobalSecurityCookieVal);
     }
     else
     {
         // NGen / R2R case: cookie lives at a runtime address; load the pointer then
         // dereference it.
         instGen_Set_Reg_To_Imm(EA_HANDLE_CNS_RELOC, regGSConst,
-                               (ssize_t)compiler->gsGlobalSecurityCookieAddr);
+                               (ssize_t)m_compiler->gsGlobalSecurityCookieAddr);
         GetEmitter()->emitIns_R_R_I(INS_ld, EA_PTRSIZE, regGSConst, regGSConst, 0);
         regSet.verifyRegUsed(regGSConst);
     }
 
     // Load this method's saved GS cookie from the stack frame.
-    GetEmitter()->emitIns_R_S(INS_ld, EA_PTRSIZE, regGSValue, compiler->lvaGSSecurityCookie, 0);
+    GetEmitter()->emitIns_R_S(INS_ld, EA_PTRSIZE, regGSValue, m_compiler->lvaGSSecurityCookie, 0);
 
     // Compare: if equal the cookie is intact, jump past the failure call.
     BasicBlock* gsCheckBlk = genCreateTempLabel();
@@ -2203,7 +2203,7 @@ void CodeGen::genPutArgStk(GenTreePutArgStk* treeNode)
     if (treeNode->putInIncomingArgArea())
     {
         varNumOut    = getFirstArgWithStackSlot();
-        argOffsetMax = compiler->compArgSize;
+        argOffsetMax = m_compiler->compArgSize;
 #if FEATURE_FASTTAILCALL
         // This must be a fast tail call.
         assert(treeNode->gtCall->IsFastTailCall());
@@ -2211,14 +2211,14 @@ void CodeGen::genPutArgStk(GenTreePutArgStk* treeNode)
         // Since it is a fast tail call, the existence of first incoming arg is guaranteed
         // because fast tail call requires that in-coming arg area of caller is >= out-going
         // arg area required for tail call.
-        LclVarDsc* varDsc = compiler->lvaGetDesc(varNumOut);
+        LclVarDsc* varDsc = m_compiler->lvaGetDesc(varNumOut);
         assert(varDsc != nullptr);
 #endif // FEATURE_FASTTAILCALL
     }
     else
     {
-        varNumOut    = compiler->lvaOutgoingArgSpaceVar;
-        argOffsetMax = compiler->lvaOutgoingArgSpaceSize;
+        varNumOut    = m_compiler->lvaOutgoingArgSpaceVar;
+        argOffsetMax = m_compiler->lvaOutgoingArgSpaceSize;
     }
 
     GenTree* source = treeNode->gtGetOp1();
@@ -2310,7 +2310,7 @@ void CodeGen::genPutArgStk(GenTreePutArgStk* treeNode)
             if (source->OperIsLocalRead())
             {
                 srcLclNode        = source->AsLclVarCommon();
-                layout            = srcLclNode->GetLayout(compiler);
+                layout            = srcLclNode->GetLayout(m_compiler);
                 LclVarDsc* varDsc = compiler->lvaGetDesc(srcLclNode);
 
                 // This struct must live on the stack frame.
@@ -2326,7 +2326,7 @@ void CodeGen::genPutArgStk(GenTreePutArgStk* treeNode)
 
             // HFA structs cannot contain GC pointers.
             // Non-HFA structs of any size may be passed by value on the stack per PPC64LE ELFv2 ABI.
-            if (compiler->IsHfa(layout->GetClassHandle()))
+            if (m_compiler->IsHfa(layout->GetClassHandle()))
             {
                 noway_assert(!layout->HasGCPtr());
             }
@@ -2395,7 +2395,7 @@ void CodeGen::genPutArgStk(GenTreePutArgStk* treeNode)
             }
             
             if (structHnd != NO_CLASS_HANDLE &&
-                IsPpc64leHfaLikeStruct(compiler, structHnd, &hfaType, &hfaSlots))
+                IsPpc64leHfaLikeStruct(m_compiler, structHnd, &hfaType, &hfaSlots))
             {
                 isHfa = true;
                 JITDUMP("[PPC64LE HFA DEBUG] genPutArgStk: Detected HFA struct, loReg=%s, hfaType=%s, hfaSlots=%u, structHnd=%p\n",
@@ -2603,8 +2603,8 @@ void CodeGen::genPutArgSplit(GenTreePutArgSplit* treeNode)
 
     GenTree* source       = treeNode->gtOp1;
     emitter* emit         = GetEmitter();
-    unsigned varNumOut    = compiler->lvaOutgoingArgSpaceVar;
-    unsigned argOffsetMax = compiler->lvaOutgoingArgSpaceSize;
+    unsigned varNumOut    = m_compiler->lvaOutgoingArgSpaceVar;
+    unsigned argOffsetMax = m_compiler->lvaOutgoingArgSpaceSize;
 
     if (source->OperGet() == GT_FIELD_LIST)
     {
@@ -2656,7 +2656,7 @@ void CodeGen::genPutArgSplit(GenTreePutArgSplit* treeNode)
         bool isHfaStruct = false;
         if (source->OperIsLocalRead())
         {
-            LclVarDsc* varDsc = compiler->lvaGetDesc(source->AsLclVarCommon()->GetLclNum());
+            LclVarDsc* varDsc = m_compiler->lvaGetDesc(source->AsLclVarCommon()->GetLclNum());
             CORINFO_CLASS_HANDLE classHnd = varDsc->lvClassHnd;
             if (classHnd == NO_CLASS_HANDLE && varDsc->GetLayout() != nullptr)
             {
@@ -2667,7 +2667,7 @@ void CodeGen::genPutArgSplit(GenTreePutArgSplit* treeNode)
             {
                 var_types hfaType;
                 unsigned hfaSlots;
-                isHfaStruct = IsPpc64leHfaLikeStruct(compiler, classHnd, &hfaType, &hfaSlots);
+                isHfaStruct = IsPpc64leHfaLikeStruct(m_compiler, classHnd, &hfaType, &hfaSlots);
                 if (isHfaStruct)
                 {
                     JITDUMP("[PPC64LE HFA DEBUG] genPutArgSplit - HFA struct detected (type=%s, contained=%d)\n",
@@ -2699,7 +2699,7 @@ void CodeGen::genPutArgSplit(GenTreePutArgSplit* treeNode)
         {
             srcLclNum         = source->AsLclVarCommon()->GetLclNum();
             srcLclOffset      = source->AsLclVarCommon()->GetLclOffs();
-            LclVarDsc* varDsc = compiler->lvaGetDesc(srcLclNum);
+            LclVarDsc* varDsc = m_compiler->lvaGetDesc(srcLclNum);
 
             // For HFA structs, we need custom handling because:
             // 1. The allocated registers are float registers
@@ -2715,7 +2715,7 @@ void CodeGen::genPutArgSplit(GenTreePutArgSplit* treeNode)
                 
                 var_types hfaType;
                 unsigned hfaSlots;
-                IsPpc64leHfaLikeStruct(compiler, classHnd, &hfaType, &hfaSlots);
+                IsPpc64leHfaLikeStruct(m_compiler, classHnd, &hfaType, &hfaSlots);
                 
                 unsigned fieldSize = (hfaType == TYP_FLOAT) ? 4 : 8;
                 instruction loadIns = (hfaType == TYP_FLOAT) ? INS_lfs : INS_lfd;
@@ -2778,7 +2778,7 @@ void CodeGen::genPutArgSplit(GenTreePutArgSplit* treeNode)
             }
             
             // Get layout for non-HFA structs
-            layout = source->AsLclVarCommon()->GetLayout(compiler);
+            layout = source->AsLclVarCommon()->GetLayout(m_compiler);
 
             // This struct must live on the stack frame.
             assert(varDsc->lvOnFrame && !varDsc->lvRegister);
@@ -2800,7 +2800,7 @@ void CodeGen::genPutArgSplit(GenTreePutArgSplit* treeNode)
                 
                 var_types hfaType;
                 unsigned hfaSlots;
-                IsPpc64leHfaLikeStruct(compiler, classHnd, &hfaType, &hfaSlots);
+                IsPpc64leHfaLikeStruct(m_compiler, classHnd, &hfaType, &hfaSlots);
                 
                 unsigned fieldSize = (hfaType == TYP_FLOAT) ? 4 : 8;
                 instruction loadIns = (hfaType == TYP_FLOAT) ? INS_lfs : INS_lfd;
@@ -2901,7 +2901,7 @@ void CodeGen::genPutArgSplit(GenTreePutArgSplit* treeNode)
                     unsigned srcLclNum = firstFieldNode->OperIs(GT_LCL_FLD)
                                         ? firstFieldNode->AsLclFld()->GetLclNum()
                                         : firstFieldNode->AsLclVar()->GetLclNum();
-                    LclVarDsc* varDsc = compiler->lvaGetDesc(srcLclNum);
+                    LclVarDsc* varDsc = m_compiler->lvaGetDesc(srcLclNum);
                     CORINFO_CLASS_HANDLE classHnd = varDsc->lvClassHnd;
                     if (classHnd == NO_CLASS_HANDLE && varDsc->GetLayout() != nullptr)
                     {
@@ -2912,7 +2912,7 @@ void CodeGen::genPutArgSplit(GenTreePutArgSplit* treeNode)
                     {
                         var_types hfaType;
                         unsigned hfaSlots;
-                        isHfaStruct = IsPpc64leHfaLikeStruct(compiler, classHnd, &hfaType, &hfaSlots);
+                        isHfaStruct = IsPpc64leHfaLikeStruct(m_compiler, classHnd, &hfaType, &hfaSlots);
                     }
                 }
             }
@@ -3036,7 +3036,7 @@ void CodeGen::genPutArgSplit(GenTreePutArgSplit* treeNode)
             
             var_types hfaType;
             unsigned hfaSlots;
-            IsPpc64leHfaLikeStruct(compiler, classHnd, &hfaType, &hfaSlots);
+            IsPpc64leHfaLikeStruct(m_compiler, classHnd, &hfaType, &hfaSlots);
             
             unsigned fieldSize = (hfaType == TYP_FLOAT) ? 4 : 8;
             structOffset = treeNode->gtNumRegs * fieldSize;
@@ -3186,7 +3186,7 @@ void CodeGen::genCodeForStoreLclVar(GenTreeLclVar* lclNode)
         return;
     }
 
-    LclVarDsc* varDsc = compiler->lvaGetDesc(lclNode);
+    LclVarDsc* varDsc = m_compiler->lvaGetDesc(lclNode);
     if (lclNode->IsMultiReg())
     {
         // This is the case of storing to a multi-reg HFA local from a fixed-size SIMD type.
@@ -3199,7 +3199,7 @@ void CodeGen::genCodeForStoreLclVar(GenTreeLclVar* lclNode)
             regNumber varReg = lclNode->GetRegByIndex(i);
             assert(varReg != REG_NA);
             unsigned   fieldLclNum = varDsc->lvFieldLclStart + i;
-            LclVarDsc* fieldVarDsc = compiler->lvaGetDesc(fieldLclNum);
+            LclVarDsc* fieldVarDsc = m_compiler->lvaGetDesc(fieldLclNum);
             // TODO-PPC64LE: Implement appropriate vector element extraction for PPC64LE
             // This may require different instructions than ARM64's INS_dup
             //NYI_PPC64("genCodeForStoreLclVar - multi-reg HFA store");
@@ -3298,7 +3298,7 @@ void CodeGen::genCodeForStoreLclVar(GenTreeLclVar* lclNode)
                     }
                 }
                 
-                if (classHnd != NO_CLASS_HANDLE && IsPpc64leHfaLikeStruct(compiler, classHnd, &hfaType, &hfaSlots))
+                if (classHnd != NO_CLASS_HANDLE && IsPpc64leHfaLikeStruct(m_compiler, classHnd, &hfaType, &hfaSlots))
                 {
                     // This is an HFA struct, compute attr from HFA element type and determine instruction
                     attr = emitActualTypeSize(hfaType);
@@ -3357,7 +3357,7 @@ void CodeGen::genCodeForStoreLclFld(GenTreeLclFld* tree)
     noway_assert(targetReg == REG_NA);
 
     unsigned   varNum = tree->GetLclNum();
-    LclVarDsc* varDsc = compiler->lvaGetDesc(varNum);
+    LclVarDsc* varDsc = m_compiler->lvaGetDesc(varNum);
 
     GenTree* data = tree->gtOp1;
     genConsumeRegs(data);
@@ -3405,7 +3405,7 @@ void CodeGen::genCodeForStoreLclFld(GenTreeLclFld* tree)
             }
         }
         
-        if (classHnd != NO_CLASS_HANDLE && IsPpc64leHfaLikeStruct(compiler, classHnd, &hfaType, &hfaSlots))
+        if (classHnd != NO_CLASS_HANDLE && IsPpc64leHfaLikeStruct(m_compiler, classHnd, &hfaType, &hfaSlots))
         {
             // This is an HFA struct, use the HFA element type
             storeType = hfaType;
@@ -3511,7 +3511,7 @@ void CodeGen::genSimpleReturn(GenTree* treeNode)
         if (op1->OperGet() == GT_LCL_VAR)
         {
             GenTreeLclVarCommon* lcl            = op1->AsLclVarCommon();
-            const LclVarDsc*     varDsc         = compiler->lvaGetDesc(lcl);
+            const LclVarDsc*     varDsc         = m_compiler->lvaGetDesc(lcl);
             bool                 isRegCandidate = varDsc->lvIsRegCandidate();
             if (isRegCandidate && ((op1->gtFlags & GTF_SPILLED) == 0))
             {
@@ -3547,9 +3547,9 @@ void CodeGen::genSimpleReturn(GenTree* treeNode)
 void CodeGen::genCodeForLclVar(GenTreeLclVar* tree)
 {
     unsigned varNum = tree->GetLclNum();
-    assert(varNum < compiler->lvaCount);
+    assert(varNum < m_compiler->lvaCount);
 
-    LclVarDsc* varDsc         = compiler->lvaGetDesc(varNum);
+    LclVarDsc* varDsc         = m_compiler->lvaGetDesc(varNum);
     bool       isRegCandidate = varDsc->lvIsRegCandidate();
 
     // lcl_vars are not defs
@@ -3577,7 +3577,7 @@ void CodeGen::genCodeForLclVar(GenTreeLclVar* tree)
         // R0 cannot be used as the base register (rA) in D-form/DS-form load/store
         // instructions on PPC64 (rA=0 means "use literal 0 as the address").
         // Use R12 (volatile GPR scratch) when targetReg is a float register.
-        if (compiler->compLocallocUsed && varDsc->lvIsParam && !varDsc->lvIsRegArg)
+        if (m_compiler->compLocallocUsed && varDsc->lvIsParam && !varDsc->lvIsRegArg)
         {
             int stackOffset = varDsc->GetStackOffset();
 
@@ -3624,8 +3624,8 @@ void CodeGen::genCreateAndStoreGCInfo(unsigned            codeSize,
                                       unsigned            prologSize,
 				      unsigned epilogSize DEBUGARG(void* codePtr))
 {
-    IAllocator*    allowZeroAlloc = new (compiler, CMK_GC) CompIAllocator(compiler->getAllocatorGC());
-    GcInfoEncoder* gcInfoEncoder  = new (compiler, CMK_GC)
+    IAllocator*    allowZeroAlloc = new (m_compiler, CMK_GC) CompIAllocator(compiler->getAllocatorGC());
+    GcInfoEncoder* gcInfoEncoder  = new (m_compiler, CMK_GC)
         GcInfoEncoder(compiler->info.compCompHnd, compiler->info.compMethodInfo, allowZeroAlloc, NOMEM);
     assert(gcInfoEncoder != nullptr);
 
@@ -3646,7 +3646,7 @@ void CodeGen::genCreateAndStoreGCInfo(unsigned            codeSize,
 
     if (compiler->opts.IsReversePInvoke())
     {
-        unsigned reversePInvokeFrameVarNumber = compiler->lvaReversePInvokeFrameVar;
+        unsigned reversePInvokeFrameVarNumber = m_compiler->lvaReversePInvokeFrameVar;
         assert(reversePInvokeFrameVarNumber != BAD_VAR_NUM);
         const LclVarDsc* reversePInvokeFrameVar = compiler->lvaGetDesc(reversePInvokeFrameVarNumber);
         gcInfoEncoder->SetReversePInvokeFrameSlot(reversePInvokeFrameVar->GetStackOffset());
@@ -3998,7 +3998,7 @@ void CodeGen::genTableBasedSwitch(GenTree* treeNode)
     // Maximum encodable value is 0x0FFFFFFF (after left shift by 2, must be < 0x40000000)
     // We use 0x0FFFFFFE as sentinel since real jump tables will be much smaller
     const unsigned FIRST_BB_SENTINEL = 0x0FFFFFFE;
-    CORINFO_FIELD_HANDLE fldHnd = compiler->eeFindJitDataOffs(FIRST_BB_SENTINEL);
+    CORINFO_FIELD_HANDLE fldHnd = m_compiler->eeFindJitDataOffs(FIRST_BB_SENTINEL);
     
     // Load offset from current PC to method start
     // lis offsetReg, offset@ha
@@ -4047,7 +4047,7 @@ void CodeGen::genJumpTable(GenTree* treeNode)
     
     // For now, load the jump table address (we'll fix the offset calculation in emitter)
     // Get field handle for the jump table data
-    CORINFO_FIELD_HANDLE fldHnd = compiler->eeFindJitDataOffs(jmpTabBase);
+    CORINFO_FIELD_HANDLE fldHnd = m_compiler->eeFindJitDataOffs(jmpTabBase);
     
     // Load high 16 bits of offset: lis tmpReg, offset@ha
     GetEmitter()->emitIns_R_C(INS_lis, EA_PTRSIZE, tmpReg, fldHnd, 0);
@@ -4425,14 +4425,14 @@ void CodeGen::genCodeForLclFld(GenTreeLclFld* tree)
 
     unsigned offs   = tree->GetLclOffs();
     unsigned varNum = tree->GetLclNum();
-    assert(varNum < compiler->lvaCount);
+    assert(varNum < m_compiler->lvaCount);
 
     // Determine the actual type to load based on the target register type
     // For HFA structs on PPC64LE, the tree type may be TYP_LONG but the register is a float register
     var_types loadType = targetType;
     
     // Check if this is an HFA struct with float register
-    LclVarDsc* varDsc = compiler->lvaGetDesc(varNum);
+    LclVarDsc* varDsc = m_compiler->lvaGetDesc(varNum);
     var_types hfaType = TYP_UNDEF;
     unsigned hfaSlots = 0;
     bool isHfaParam = false;

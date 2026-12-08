@@ -5045,6 +5045,7 @@ void Compiler::lvaAssignVirtualFrameOffsetsToLocals()
 #ifndef TARGET_POWERPC64
     stkOffs -= compCalleeRegsPushed * REGSIZE_BYTES;
 #endif // HAS_FIXED_REGISTER_SET
+#endif // !TARGET_LOONGARCH64 && !TARGET_RISCV64
 
     // (2) Account for the remainder of the frame
     //
@@ -5066,7 +5067,7 @@ void Compiler::lvaAssignVirtualFrameOffsetsToLocals()
     if (lvaOutgoingArgSpaceSize > 0)
     {
         noway_assert((lvaOutgoingArgSpaceSize % TARGET_POINTER_SIZE) == 0);
-        stkOffs = lvaAllocLocalAndSetVirtualOffset(lvaOutgoingArgSpaceVar, lvaLclSize(lvaOutgoingArgSpaceVar), stkOffs);
+        stkOffs = lvaAllocLocalAndSetVirtualOffset(lvaOutgoingArgSpaceVar, lvaLclStackHomeSize(lvaOutgoingArgSpaceVar), stkOffs);
     }
 #endif // TARGET_POWERPC64
 
@@ -5823,6 +5824,7 @@ void Compiler::lvaAssignVirtualFrameOffsetsToLocals()
 #else
     noway_assert(compLclFrameSize + originalFrameSize ==
                  (unsigned)-(stkOffs + (pushedCount * (int)TARGET_POINTER_SIZE)));
+#endif
 
 #ifdef TARGET_ARM64
     // Decide where to save FP and LR registers. We store FP/LR registers at the bottom of the frame if there is

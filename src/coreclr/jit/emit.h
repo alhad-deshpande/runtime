@@ -703,7 +703,7 @@ protected:
         static_assert(INS_count <= 512);
         instruction _idIns : 9;
 #elif defined(TARGET_POWERPC64)
-        static_assert_no_msg(INS_count <= 2048); // 11 bits allows up to 2048 instructions for ppc64le
+        static_assert(INS_count <= 2048); // 11 bits allows up to 2048 instructions for ppc64le
         instruction _idIns : 11; // Instruction opcode (11 bits = 2048 possible instructions)
 #else
         static_assert(INS_count <= 256);
@@ -722,7 +722,7 @@ protected:
         static_assert(IF_COUNT <= 1024);
         insFormat _idInsFmt : 10;
 #elif defined(TARGET_POWERPC64)
-        static_assert_no_msg(IF_COUNT <= 1024); // 10 bits allows up to 1024 instruction formats for ppc64le
+        static_assert(IF_COUNT <= 1024); // 10 bits allows up to 1024 instruction formats for ppc64le
         insFormat _idInsFmt : 10; // Instruction format (10 bits = 1024 possible formats)
 #else
         static_assert(IF_COUNT <= 256);

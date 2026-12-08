@@ -40,6 +40,7 @@ EXTERN_C void SinglecastDelegateInvokeStub();
 
 #define HAS_NDIRECT_IMPORT_PRECODE              1
 #define HAS_FIXUP_PRECODE                       1
+#define HAS_PINVOKE_IMPORT_PRECODE              1
 
 // ThisPtrRetBufPrecode one is necessary for closed delegates over static methods with return buffer
 #define HAS_THISPTR_RETBUF_PRECODE              1
@@ -381,7 +382,7 @@ struct HijackArgs
 
 extern PCODE GetPreStubEntryPoint();
 
-#if 1
+#if 0
 // Precode to shuffle this and retbuf for closed delegates over static methods with return buffer
 struct ThisPtrRetBufPrecode {
 	//TODO TARGET_POWERPC64
