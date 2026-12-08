@@ -998,7 +998,8 @@ void emitter::emitIns_Call(EmitCallType          callType,
     if (callType == EC_INDIR_R)
     {
         /* Indirect call, virtual calls */
-        id = emitNewInstrCallInd(argCnt, 0 /* disp */, ptrVars, gcrefRegs, byrefRegs, retSize, secondRetSize);
+        id = emitNewInstrCallInd(argCnt, 0 /* disp */, ptrVars, gcrefRegs, byrefRegs, retSize, secondRetSize,
+                                 false /* hasAsyncRet */);
     }
     else
     {
@@ -1007,7 +1008,8 @@ void emitter::emitIns_Call(EmitCallType          callType,
 
         assert(callType == EC_FUNC_TOKEN);
 
-        id = emitNewInstrCallDir(argCnt, ptrVars, gcrefRegs, byrefRegs, retSize, secondRetSize);
+        id = emitNewInstrCallDir(argCnt, ptrVars, gcrefRegs, byrefRegs, retSize, secondRetSize,
+                                 false /* hasAsyncRet */);
     }
 
     /* Update the emitter's live GC ref sets */
@@ -4017,6 +4019,7 @@ void emitter::emitDispFrameRef(int varx, int disp, int offs, bool asmfm)
 regNumber emitter::emitInsBinary(instruction ins, emitAttr attr, GenTree* dst, GenTree* src)
 {
      _ASSERTE(!"NYI");
+     return REG_NA;
 }
 
 // The callee must call genConsumeReg() for any non-contained srcs
@@ -4025,6 +4028,7 @@ regNumber emitter::emitInsBinary(instruction ins, emitAttr attr, GenTree* dst, G
 regNumber emitter::emitInsTernary(instruction ins, emitAttr attr, GenTree* dst, GenTree* src1, GenTree* src2)
 {
     _ASSERTE(!"NYI");
+    return REG_NA;
 }
 
 #if defined(DEBUG) || defined(LATE_DISASM)
@@ -4061,7 +4065,7 @@ emitter::insExecutionCharacteristics emitter::getInsExecutionCharacteristics(ins
     // TODO-PPC64LE: support this function.
     	result.insThroughput       = PERFSCORE_THROUGHPUT_ZERO;
     	result.insLatency          = PERFSCORE_LATENCY_ZERO;
-    	result.insMemoryAccessKind = PERFSCORE_MEMORY_NONE;
+    	result.insMemoryAccessKind = PerfScoreMemoryAccessKind::None;
 
     	return result;
 }
