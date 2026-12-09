@@ -6527,169 +6527,26 @@ void CodeGen::genZeroInitFrameUsingBlockInit(int untrLclHi, int untrLclLo, regNu
  * it is possible that we will need to add alignment to both changes to SP, leading to 16 bytes of alignment. Remember that the stack
  * pointer needs to be 16 byte aligned at all times. The size of the PSP slot plus callee-saved registers space is a maximum of 240 bytes:
  *
- *     FP,LR registers
- *     10 int callee-saved register x19-x28
- *     8 float callee-saved registers v8-v15
- *     8 saved integer argument registers x0-x7, if varargs function
- *     1 PSP slot
- *     1 alignment slot or monitor acquired slot
- *     == 30 slots * 8 bytes = 240 bytes.
- *
- * The outgoing argument size, however, can be very large, if we call a function that takes a large number of
- * arguments (note that we currently use the same outgoing argument space size in the funclet as for the main
- * function, even if the funclet doesn't have any calls, or has a much smaller, or larger, maximum number of
- * outgoing arguments for any call). In that case, we need to 16-byte align the initial change to SP, before
- * saving off the callee-saved registers and establishing the PSPsym, so we can use the limited immediate offset
- * encodings we have available, before doing another 16-byte aligned SP adjustment to create the outgoing argument
- * space. Both changes to SP might need to add alignment padding.
- *
- * In addition to the above "standard" frames, we also need to support a frame where the saved FP/LR are at the
- * highest addresses. This is to match the frame layout (specifically, callee-saved registers including FP/LR
- * and the PSPSym) that is used in the main function when a GS cookie is required due to the use of localloc.
- * (Note that localloc cannot be used in a funclet.) In these variants, not only has the position of FP/LR
- * changed, but where the alignment padding is placed has also changed.
- *
- *  Frame type 4 (variant of frame types 1 and 2):
- *     For #framesz <= 512:
- *     sub sp,sp,#framesz           ; establish the frame
- *     stp x19,x20,[sp,#xxx]        ; save callee-saved registers, as necessary
- *     stp fp,lr,[sp,#yyy]          ; save FP/LR.
- *     ; write PSPSym
- *
- *  The "#framesz <= 512" condition ensures that after we've established the frame, we can use "stp" with its
- *  maximum allowed offset (504) to save the callee-saved register at the highest address.
- *
- *  We use "sub" instead of folding it into the next instruction as a predecrement, as we need to write PSPSym
- *  at the bottom of the stack, and there might also be an alignment padding slot.
- *
- *  The funclet frame is thus:
+ *  The funclet frame (ELFv2 ABI) is thus:
  *
  *      |                       |
  *      |-----------------------|
  *      |  incoming arguments   |
  *      +=======================+ <---- Caller's SP
- *      |      OSR padding      | // If required
+ *      |   Outgoing arg space  | // multiple of 8 bytes (fiSpDelta, if > 0)
  *      |-----------------------|
- *      |  Varargs regs space   | // Only for varargs main functions; 64 bytes
- *      |-----------------------|
- *      |      Saved LR         | // 8 bytes
- *      |-----------------------|
- *      |      Saved FP         | // 8 bytes
- *      |-----------------------|
- *      |Callee saved registers | // multiple of 8 bytes
- *      |-----------------------|
- *      |    MonitorAcquired    | // 8 bytes; for synchronized methods
- *      |-----------------------|
- *      |        PSP slot       | // 8 bytes (omitted in NativeAOT ABI)
- *      |-----------------------|
- *      ~  alignment padding    ~ // To make the whole frame 16 byte aligned.
- *      |-----------------------|
- *      |   Outgoing arg space  | // multiple of 8 bytes (optional; if #outsz > 0)
+ *      |  ELFv2 linkage area   | // 32 bytes (TOC save, LR save, CR save, backchain)
  *      |-----------------------| <---- Ambient SP
  *      |       |               |
  *      ~       | Stack grows   ~
  *      |       | downward      |
  *              V
  *
- *  Frame type 5 (variant of frame type 3):
- *     For #framesz > 512:
- *     sub sp,sp,(#framesz - #outsz) ; establish part of the frame. Note that it is guaranteed here that (#framesz - #outsz) <= 240
- *     stp x19,x20,[sp,#xxx]        ; save callee-saved registers, as necessary
- *     stp fp,lr,[sp,#yyy]          ; save FP/LR.
- *     sub sp,sp,#outsz             ; create space for outgoing argument space
- *     ; write PSPSym
- *
- *  For large frames with "#framesz > 512", we must do one SP adjustment first, after which we can save callee-saved
- *  registers with up to the maximum "stp" offset of 504. Then, we can establish the rest of the frame (namely, the
- *  space for the outgoing argument space).
- *
- *  The funclet frame is thus:
- *
- *      |                       |
- *      |-----------------------|
- *      |  incoming arguments   |
- *      +=======================+ <---- Caller's SP
- *      |      OSR padding      | // If required
- *      |-----------------------|
- *      |  Varargs regs space   | // Only for varargs main functions; 64 bytes
- *      |-----------------------|
- *      |      Saved LR         | // 8 bytes
- *      |-----------------------|
- *      |      Saved FP         | // 8 bytes
- *      |-----------------------|
- *      |Callee saved registers | // multiple of 8 bytes
- *      |-----------------------|
- *      |    MonitorAcquired    | // 8 bytes; for synchronized methods
- *      |-----------------------|
- *      |        PSP slot       | // 8 bytes (omitted in NativeAOT ABI)
- *      |-----------------------|
- *      ~  alignment padding    ~ // To make the first SP subtraction 16 byte aligned <-- SP after first adjustment (points at alignment padding or PSP slot)
- *      |-----------------------|
- *      ~  alignment padding    ~ // To make the whole frame 16 byte aligned (specifically, to 16-byte align the outgoing argument space).
- *      |-----------------------|
- *      |   Outgoing arg space  | // multiple of 8 bytes
- *      |-----------------------| <---- Ambient SP (SP after second adjustment)
- *      |       |               |
- *      ~       | Stack grows   ~
- *      |       | downward      |
- *              V
- *
- * Note that in this case we might have 16 bytes of alignment that is adjacent. This is because we are doing 2 SP
- * subtractions, and each one must be aligned up to 16 bytes.
- *
- * Note that in all cases, the PSPSym is in exactly the same position with respect to Caller-SP, and that location is the same relative to Caller-SP
- * as in the main function.
- *
- * Funclets do not have varargs arguments. However, because the PSPSym must exist at the same offset from Caller-SP as in the main function, we
- * must add buffer space for the saved varargs argument registers here, if the main function did the same.
- *
- *     ; After this header, fill the PSP slot, for use by the VM (it gets reported with the GC info), or by code generation of nested filters.
- *     ; This is not part of the "OS prolog"; it has no associated unwind data, and is not reversed in the funclet epilog.
- *
- *     if (this is a filter funclet)
- *     {
- *          // x1 on entry to a filter funclet is CallerSP of the containing function:
- *          // either the main function, or the funclet for a handler that this filter is dynamically nested within.
- *          // Note that a filter can be dynamically nested within a funclet even if it is not statically within
- *          // a funclet. Consider:
- *          //
- *          //    try {
- *          //        try {
- *          //            throw new Exception();
- *          //        } catch(Exception) {
- *          //            throw new Exception();     // The exception thrown here ...
- *          //        }
- *          //    } filter {                         // ... will be processed here, while the "catch" funclet frame is still on the stack
- *          //    } filter-handler {
- *          //    }
- *          //
- *          // Because of this, we need a PSP in the main function anytime a filter funclet doesn't know whether the enclosing frame will
- *          // be a funclet or main function. We won't know any time there is a filter protecting nested EH. To simplify, we just always
- *          // create a main function PSP for any function with a filter.
- *
- *          ldr x1, [x1, #CallerSP_to_PSP_slot_delta]  ; Load the CallerSP of the main function (stored in the PSP of the dynamically containing funclet or function)
- *          str x1, [sp, #SP_to_PSP_slot_delta]        ; store the PSP
- *          add fp, x1, #Function_CallerSP_to_FP_delta ; re-establish the frame pointer
- *     }
- *     else
- *     {
- *          // This is NOT a filter funclet. The VM re-establishes the frame pointer on entry.
- *          // TODO-ARM64-CQ: if VM set x1 to CallerSP on entry, like for filters, we could save an instruction.
- *
- *          add x3, fp, #Function_FP_to_CallerSP_delta  ; compute the CallerSP, given the frame pointer. x3 is scratch.
- *          str x3, [sp, #SP_to_PSP_slot_delta]         ; store the PSP
- *     }
- *
- *  An example epilog sequence is then:
- *
- *     add sp,sp,#outsz             ; if any outgoing argument space
- *     ...                          ; restore callee-saved registers
- *     ldp x19,x20,[sp,#xxx]
- *     ldp fp,lr,[sp],#framesz
- *     ret lr
- *
- * See CodeGen::genPushCalleeSavedRegisters() for a description of the main function frame layout.
- * See Compiler::lvaAssignVirtualFrameOffsetsToLocals() for calculation of main frame local variable offsets.
+ *  On entry to funclet:
+ *     std  r2, 24(r1)               ; save TOC in caller linkage area
+ *     mflr r0
+ *     std  r0, 16(r1)               ; save LR in caller linkage area
+ *     stdu r1, -funcletFrameSize(r1) ; allocate frame and establish backchain
  */
 // clang-format on
 
@@ -6703,58 +6560,32 @@ void CodeGen::genFuncletProlog(BasicBlock* block)
 #endif
 
     assert(block != nullptr);
-    assert(block->HasFlag(BBF_FUNCLET_BEG));
+    assert(m_compiler->bbIsFuncletBeg(block));
 
     gcInfo.gcResetForBB();
 
     m_compiler->unwindBegProlog();
 
-    bool isFilter  = (block->bbCatchTyp == BBCT_FILTER);
-
-    regMaskTP maskArgRegsLiveIn;
-    if (isFilter)
-    {
-        // On entry to a filter: r3 = exception object, r4 = CallerSP of the containing function
-        maskArgRegsLiveIn = RBM_R3 | RBM_R4;
-    }
-    else if ((block->bbCatchTyp == BBCT_FINALLY) || (block->bbCatchTyp == BBCT_FAULT))
-    {
-        maskArgRegsLiveIn = RBM_NONE;
-    }
-    else
-    {
-        // catch: r3 = exception object
-        maskArgRegsLiveIn = RBM_R3;
-    }
-
     // --------------------------------------------------------------------------
-    // Build the funclet frame.  The layout is identical to the main function's
-    // ELFv2 frame:
+    // Build the funclet frame:
     //
     //   caller_SP  (= funclet entry r1)
     //     +16(caller_SP) : saved LR
     //     +24(caller_SP) : saved R2/TOC
     //   ---  stdu atomically writes back-chain and decrements r1 ---
-    //     funclet_SP + frameSize - 8 : saved incoming FP (r31)
-    //   [funclet_SP + fiSpDelta + frameSize - 1] .. [funclet_SP + fiSP_to_CalleeSaved_delta]
-    //                  : callee-saved int regs r14-r31 (ascending order)
-    //                  : callee-saved float regs f14-f31 (ascending order)
-    //   [funclet_SP + fiSP_to_PSP_slot_delta]
-    //                  : PSP slot (written after unwindEndProlog)
+    //   funclet_SP  (= caller_SP - funcletFrameSize)
+    //     +0 .. +31 : 32-byte ELFv2 mandatory linkage area
+    //     +32 ..    : outgoing argument space (fiSpDelta)
     // --------------------------------------------------------------------------
 
-    // These are the same ABI-fixed offsets used by the main prolog/epilog.
-    constexpr int FP_backchain_save_offset = -8;   // relative to caller-SP
-    constexpr int LR_save_offset           = 16;   // relative to caller-SP
-    constexpr int R2_save_offset           = 24;   // relative to caller-SP
+    constexpr int LINKAGE_AREA_SIZE = 32;
+    constexpr int LR_save_offset    = 16;   // relative to caller-SP
+    constexpr int R2_save_offset    = 24;   // relative to caller-SP
 
     emitter* emit = GetEmitter();
-    int      funcletFrameSize = -genFuncletInfo.fiSpDelta; // positive value
+    int      funcletFrameSize = (int)roundUp(LINKAGE_AREA_SIZE + genFuncletInfo.fiSpDelta, STACK_ALIGN);
     assert(funcletFrameSize > 0);
     assert((funcletFrameSize % STACK_ALIGN) == 0);
-
-    regMaskTP maskSaveRegsInt   = genFuncletInfo.fiSaveRegs & RBM_INT_CALLEE_SAVED;
-    regMaskTP maskSaveRegsFloat = genFuncletInfo.fiSaveRegs & RBM_ALLFLOAT;
 
     // --- Save ABI linkage-area entries before allocating the frame ---
     emit->emitIns_R_R_I(INS_std, EA_PTRSIZE, REG_R2, REG_SPBASE, R2_save_offset);
@@ -6766,8 +6597,6 @@ void CodeGen::genFuncletProlog(BasicBlock* block)
     m_compiler->unwindSaveReg(REG_R0, LR_save_offset);
 
     // --- Allocate the frame: stdu writes the back-chain and updates r1 ---
-    // For large funclet frames that exceed the DS-form limit, use the same
-    // lis/ori/sldi/oris/ori + add + std + mr expansion as the main prolog.
     if (funcletFrameSize <= 32764)
     {
         emit->emitIns_R_R_I(INS_stdu, EA_PTRSIZE, REG_SPBASE, REG_SPBASE, -funcletFrameSize);
@@ -6789,117 +6618,8 @@ void CodeGen::genFuncletProlog(BasicBlock* block)
     }
     m_compiler->unwindAllocStack(funcletFrameSize);
 
-    // Save incoming r31 at caller_SP - 8, expressed relative to funclet SP.
-    const int FP_save_offset = funcletFrameSize + FP_backchain_save_offset;
-    assert(FP_save_offset >= 0);
-    emit->emitIns_R_R_I(INS_std, EA_PTRSIZE, REG_FP, REG_SPBASE, FP_save_offset);
-    m_compiler->unwindSaveReg(REG_FP, FP_save_offset);
-
-    // The funclet frame itself is addressed through r1.
-    // For non-filter funclets, CallEHFunclet supplies r31 = parent managed FP.
-    // Do not emit set_fp metadata: r31 is not the funclet SP in the funclet body.
-
-
-    // --- Save callee-saved integer registers (r14-r31, ascending) ---
-    int offset = genFuncletInfo.fiSP_to_CalleeSaved_delta;
-    for (int regNum = REG_R14; regNum <= REG_R31; regNum++)
-    {
-        regNumber reg     = (regNumber)regNum;
-        regMaskTP regMask = genRegMask(reg);
-        if ((maskSaveRegsInt & regMask) != RBM_NONE)
-        {
-            emit->emitIns_R_R_I(INS_std, EA_PTRSIZE, reg, REG_SPBASE, offset);
-            m_compiler->unwindSaveReg(reg, offset);
-            offset += REGSIZE_BYTES;
-        }
-    }
-
-    // --- Save callee-saved float registers (f14-f31, ascending) ---
-    for (int regNum = REG_F14; regNum <= REG_F31; regNum++)
-    {
-        regNumber reg     = (regNumber)regNum;
-        regMaskTP regMask = genRegMask(reg);
-        if ((maskSaveRegsFloat & regMask) != RBM_NONE)
-        {
-            emit->emitIns_R_R_I(INS_stfd, EA_8BYTE, reg, REG_SPBASE, offset);
-            m_compiler->unwindSaveReg(reg, offset);
-            offset += REGSIZE_BYTES;
-        }
-    }
-
-
     // This is the end of the OS-reported prolog for unwinding purposes.
     m_compiler->unwindEndProlog();
-
-    // --- Set up PSPSym (not part of OS prolog; not reversed in epilog) ---
-    // If there is no PSPSym (NativeAOT ABI) we are done.
-    if (m_compiler->lvaPSPSym != BAD_VAR_NUM)
-    {
-        if (isFilter && m_compiler->compLocallocUsed)
-        {
-            // localloc relocates the main frame down.  The unwinder describes the localloc prolog through
-            // the ELFv2 backchain, so r4 (the VM's CallerSP of the main frame) is the REAL original caller
-            // SP, not "live r1 + frameSize", and the live FP cannot be derived from it.
-            //
-            // The VM (CallEHFilterFunclet) passes the main frame's live frame pointer in r5, captured before
-            // that frame was virtually unwound.  r5 is volatile and nothing in the funclet prolog reads it.
-            GetEmitter()->emitIns_Mov(INS_mov, EA_PTRSIZE, REG_FPBASE, REG_R5, /* canSkip */ false);
-
-            // The PSP holds the main function's caller SP, which is the backchain word of the live frame.
-            GetEmitter()->emitIns_R_R_I(INS_ld, EA_PTRSIZE, REG_R4, REG_FPBASE, 0);
-            regSet.verifyRegUsed(REG_R4);
-
-            genInstrWithConstant(INS_std, EA_PTRSIZE, REG_R4, REG_SPBASE, genFuncletInfo.fiSP_to_PSP_slot_delta,
-                                 REG_R5, false);
-        }
-        else if (isFilter)
-        {
-            // On filter entry r4 = CallerSP of the dynamically-containing function/funclet.
-            // Load the "real" CallerSP of the main function from the PSP stored in that frame,
-            // then store it to our own PSP slot and re-establish FP.
-            // r5 is used as scratch (it is volatile and not live on entry to a filter).
-            genInstrWithConstant(INS_ld,   EA_PTRSIZE, REG_R4, REG_R4, genFuncletInfo.fiCallerSP_to_PSP_slot_delta,
-                                 REG_R5, false);
-            regSet.verifyRegUsed(REG_R4);
-
-            genInstrWithConstant(INS_std,  EA_PTRSIZE, REG_R4, REG_SPBASE, genFuncletInfo.fiSP_to_PSP_slot_delta,
-                                 REG_R5, false);
-
-            // re-establish FP: fp = CallerSP + Function_CallerSP_to_FP_delta
-            genInstrWithConstant(INS_addi, EA_PTRSIZE, REG_FPBASE, REG_R4,
-                                 genFuncletInfo.fiFunction_CallerSP_to_FP_delta, REG_R5, false);
-        }
-        else
-        {
-            // Non-filter funclet (catch/finally/fault).
-            // CallEHFunclet restores r31 from the parent CONTEXT, so on entry
-            // r31 already denotes the parent managed frame pointer.
-            //
-            // Compute the parent CallerSP from that FP:
-            //     parent_CallerSP = parent_FP - fiFunction_CallerSP_to_FP_delta
-            //
-            // r31 itself must remain unchanged because funclet body accesses to
-            // parent-frame locals are FP-relative.
-            if (m_compiler->compLocallocUsed)
-            {
-                // After localloc "FP - fiFunction_CallerSP_to_FP_delta" is no longer the caller SP.
-                // The live frame's backchain at 0(FP) always holds the real caller SP (the same value
-                // the unwinder reports to the VM).
-                GetEmitter()->emitIns_R_R_I(INS_ld, EA_PTRSIZE, REG_R5, REG_FPBASE, 0);
-            }
-            else
-            {
-                genInstrWithConstant(INS_addi, EA_PTRSIZE, REG_R5, REG_FPBASE,
-                                     -genFuncletInfo.fiFunction_CallerSP_to_FP_delta, REG_R0, false);
-            }
-
-            regSet.verifyRegUsed(REG_R5);
-
-            // Store parent CallerSP as this funclet's PSPSym.
-            genInstrWithConstant(INS_std, EA_PTRSIZE, REG_R5, REG_SPBASE,
-                                 genFuncletInfo.fiSP_to_PSP_slot_delta, REG_R0, false);
-        }
-    }
 }
 
 /*****************************************************************************
@@ -6909,7 +6629,7 @@ void CodeGen::genFuncletProlog(BasicBlock* block)
  *  See the description of frame shapes at genFuncletProlog().
  */
 
-void CodeGen::genFuncletEpilog()
+void CodeGen::genFuncletEpilog(BasicBlock* /* block */)
 {
 #ifdef DEBUG
     if (verbose)
@@ -6920,59 +6640,15 @@ void CodeGen::genFuncletEpilog()
 
     m_compiler->unwindBegEpilog();
 
-    // These are the same ABI-fixed offsets used by the main prolog/epilog.
-    constexpr int FP_backchain_save_offset = -8;   // relative to caller-SP
-    constexpr int LR_save_offset           = 16;   // relative to caller-SP
-    constexpr int R2_save_offset           = 24;   // relative to caller-SP
+    constexpr int LINKAGE_AREA_SIZE = 32;
+    constexpr int LR_save_offset    = 16;   // relative to caller-SP
+    constexpr int R2_save_offset    = 24;   // relative to caller-SP
 
     emitter* emit = GetEmitter();
-    int      funcletFrameSize = -genFuncletInfo.fiSpDelta; // positive value
+    int      funcletFrameSize = (int)roundUp(LINKAGE_AREA_SIZE + genFuncletInfo.fiSpDelta, STACK_ALIGN);
     assert(funcletFrameSize > 0);
 
-    regMaskTP maskRestoreRegsInt   = genFuncletInfo.fiSaveRegs & RBM_INT_CALLEE_SAVED;
-    regMaskTP maskRestoreRegsFloat = genFuncletInfo.fiSaveRegs & RBM_ALLFLOAT;
-
-    // --- Restore callee-saved float registers (f31 down to f14, reverse of save) ---
-    // First, advance 'offset' past the int saves to find where floats begin.
-    int offset = genFuncletInfo.fiSP_to_CalleeSaved_delta;
-    for (int regNum = REG_R14; regNum <= REG_R31; regNum++)
-    {
-        if ((maskRestoreRegsInt & genRegMask((regNumber)regNum)) != RBM_NONE)
-        {
-            offset += REGSIZE_BYTES;
-        }
-    }
-    // 'offset' now points just past the last int save = start of float saves.
-    // Restore floats highest-numbered first (matching save order in reverse).
-    for (int regNum = REG_F31; regNum >= REG_F14; regNum--)
-    {
-        regNumber reg     = (regNumber)regNum;
-        regMaskTP regMask = genRegMask(reg);
-        if ((maskRestoreRegsFloat & regMask) != RBM_NONE)
-        {
-            offset -= REGSIZE_BYTES;
-            emit->emitIns_R_R_I(INS_lfd, EA_8BYTE, reg, REG_SPBASE, offset);
-            m_compiler->unwindSaveReg(reg, offset);
-        }
-    }
-
-    // --- Restore callee-saved integer registers (r31 down to r14) ---
-    for (int regNum = REG_R31; regNum >= REG_R14; regNum--)
-    {
-        regNumber reg     = (regNumber)regNum;
-        regMaskTP regMask = genRegMask(reg);
-        if ((maskRestoreRegsInt & regMask) != RBM_NONE)
-        {
-            offset -= REGSIZE_BYTES;
-            emit->emitIns_R_R_I(INS_ld, EA_PTRSIZE, reg, REG_SPBASE, offset);
-            m_compiler->unwindSaveReg(reg, offset);
-        }
-    }
-
-    // --- Restore FP and deallocate the frame ---
-    const int FP_save_offset = funcletFrameSize + FP_backchain_save_offset;
-    assert(FP_save_offset >= 0);
-
+    // --- Deallocate the frame ---
     if (funcletFrameSize <= 32764)
     {
         // Small frame: deallocate with addi (fits in 16-bit immediate).
@@ -6986,10 +6662,6 @@ void CodeGen::genFuncletEpilog()
     }
     // Restore caller SP in the virtual unwind context.
     m_compiler->unwindAllocStack(funcletFrameSize);
-
-    // SP is now caller-SP in both cases; FP was saved at caller_SP-8.
-    emit->emitIns_R_R_I(INS_ld, EA_PTRSIZE, REG_FP, REG_SPBASE, FP_backchain_save_offset);
-    m_compiler->unwindRestoreFPFromCallerSPMinusEight();
 
     // --- Restore LR and R2 from the caller's linkage area ---
     emit->emitIns_R_R_I(INS_ld, EA_PTRSIZE, REG_R0, REG_SPBASE, LR_save_offset);
@@ -7092,8 +6764,7 @@ void CodeGen::genFloatToIntCast(GenTree* treeNode)
  *
  *  Capture the information used to generate the funclet prologs and epilogs.
  *  Note that all funclet prologs are identical, and all funclet epilogs are
- *  identical (per type: filters are identical, and non-filters are identical).
- *  Thus, we compute the data used for these just once.
+ *  identical. Thus, we compute the data used for these just once.
  *
  *  See genFuncletProlog() for more information about the prolog/epilog sequences.
  */
@@ -7106,165 +6777,21 @@ void CodeGen::genCaptureFuncletPrologEpilogInfo()
     }
 
     assert(isFramePointerUsed());
+
     // The frame size and offsets must be finalized.
     assert(m_compiler->lvaDoneFrameLayout == Compiler::FINAL_FRAME_LAYOUT);
 
-    regMaskTP rsMaskSaveRegs = regSet.rsMaskCalleeSaved;
-    // Note: on PPC64LE, FP (r31) is saved at the fixed ABI back-chain slot
-    // (-8 from caller-SP) before stdu, so it is NOT tracked in rsMaskCalleeSaved.
-    // The callee-save loops in the prolog/epilog cover r14-r30 and f14-f31 only.
-    assert((rsMaskSaveRegs & RBM_FPBASE) == 0);
-
-    // -----------------------------------------------------------------------
-    // Funclet frame layout (ELFv2 ABI):
-    //
-    //   caller-SP  (= funclet entry r1)
-    //     -8(caller-SP)  : saved FP (r31)   ]  written before stdu into the
-    //     +16(caller-SP) : saved LR          ]  caller's linkage area
-    //     +24(caller-SP) : saved R2/TOC      ]
-    //   funclet-SP  (= caller-SP - funcletFrameSize)
-    //     +0  .. +31            : 32-byte ELFv2 mandatory linkage area
-    //     +32 .. +32+saveBytes-1: callee-saved int regs r14-r30 (ascending)
-    //                             then callee-saved float regs f14-f31 (ascending)
-    //     +pspSlotOffset        : PSP slot (8 bytes, if present) — at the same
-    //                             caller-SP-relative offset as in the main function
-    //     ..alignment padding..
-    //   caller-SP  (= funclet-SP + funcletFrameSize)
-    //
-    // PPC64LE has no negative-SP addressing.  All slot offsets are positive
-    // SP-relative.  The PSP slot's position in the funclet frame is driven by
-    // the main function's PSPSym caller-SP-relative offset so the VM can find
-    // it at the same location from both frames.
-    // -----------------------------------------------------------------------
-
-    // OSR: pad so PSPSym sits at the same caller-relative offset as in Tier0.
-    int osrPad = 0;
-    if (m_compiler->opts.IsOSR())
-    {
-        osrPad -= m_compiler->info.compPatchpointInfo->TotalFrameSize();
-        assert((osrPad % STACK_ALIGN) == 0);
-    }
-
-    // Delta from caller-SP to FP in the main function (negative).
-    genFuncletInfo.fiFunction_CallerSP_to_FP_delta = genCallerSPtoFPdelta() + osrPad;
-
-    // Callee-saved registers start right above the 32-byte linkage area.
-    const int FUNCLET_LINKAGE_AREA           = 32;
-    genFuncletInfo.fiSP_to_CalleeSaved_delta = FUNCLET_LINKAGE_AREA;
-
-    const int saveBytes = (int)(genCountBits(rsMaskSaveRegs) * REGSIZE_BYTES);
-
-    // Minimum frame content: linkage area + callee-saved registers.
-    int funcletFrameSize = FUNCLET_LINKAGE_AREA + saveBytes;
-
-    // The PSP slot must sit at the same caller-SP-relative offset as in the main
-    // function.  Read that offset directly from the main frame's lclvar layout so
-    // there is a single source of truth and the assert at the bottom always holds.
-    //
-    // fiCallerSP_to_PSP_slot_delta  < 0  (PSP is below caller-SP)
-    // fiSP_to_PSP_slot_delta        > 0  (PSP is above funclet-SP)
-    //   fiSP_to_PSP_slot_delta = funcletFrameSize + fiCallerSP_to_PSP_slot_delta
-    //                          = funcletFrameSize - |callerSP_to_PSP|
-    //
-    // The funclet frame must be at least large enough to hold this slot, so we
-    // size it to ensure fiSP_to_PSP_slot_delta >= funcletFrameSize - funcletFrameSize
-    // is positive after alignment.
-
-    if (m_compiler->lvaPSPSym != BAD_VAR_NUM)
-    {
-        // Authoritative caller-SP-relative offset of the PSP slot, set by
-        // lvaAssignVirtualFrameOffsetsToLocals / lvaFixVirtualFrameOffsets.
-        const int callerSP_to_PSP = m_compiler->lvaGetCallerSPRelativeOffset(m_compiler->lvaPSPSym);
-        assert(callerSP_to_PSP <= 0);
-
-        // The PSP slot lives at funclet-SP + (funcletFrameSize + callerSP_to_PSP).  That offset must
-        // be above the linkage area and callee-saved registers (and therefore not on top of the
-        // back-chain word at funclet-SP+0), so the frame must hold the PSP distance PLUS the
-        // linkage area and the saved registers.
-        funcletFrameSize += (-callerSP_to_PSP - osrPad);
-        funcletFrameSize = (int)roundUp((unsigned)funcletFrameSize, STACK_ALIGN);
-
-        // PSP slot must not overlap the linkage area / callee-saved regs.
-        assert(funcletFrameSize + callerSP_to_PSP >= FUNCLET_LINKAGE_AREA + saveBytes);
-
-        genFuncletInfo.fiSpDelta                    = -funcletFrameSize;
-        genFuncletInfo.fiSaveRegs                   = rsMaskSaveRegs;
-        genFuncletInfo.fiCallerSP_to_PSP_slot_delta = callerSP_to_PSP;
-        // PSP slot offset from funclet-SP: always positive on PPC64LE.
-        genFuncletInfo.fiSP_to_PSP_slot_delta       = funcletFrameSize + callerSP_to_PSP;
-    }
-    else
-    {
-        funcletFrameSize = (int)roundUp((unsigned)funcletFrameSize, STACK_ALIGN);
-
-        genFuncletInfo.fiSpDelta                    = -funcletFrameSize;
-        genFuncletInfo.fiSaveRegs                   = rsMaskSaveRegs;
-        genFuncletInfo.fiCallerSP_to_PSP_slot_delta = 0;
-        genFuncletInfo.fiSP_to_PSP_slot_delta       = 0;
-    }
+    assert(m_compiler->lvaOutgoingArgSpaceSize % REGSIZE_BYTES == 0);
+    genFuncletInfo.fiSpDelta = roundUp(m_compiler->lvaOutgoingArgSpaceSize, STACK_ALIGN);
 
 #ifdef DEBUG
     if (verbose)
     {
         printf("\n");
         printf("Funclet prolog / epilog info\n");
-        printf("                         Save regs: ");
-        dspRegMask(genFuncletInfo.fiSaveRegs);
-        printf("\n");
-        if (m_compiler->opts.IsOSR())
-        {
-            printf("                           OSR Pad: %d\n", osrPad);
-        }
-        printf("   fiFunction_CallerSP_to_FP_delta: %d\n", genFuncletInfo.fiFunction_CallerSP_to_FP_delta);
-        printf("         fiSP_to_CalleeSaved_delta: %d\n", genFuncletInfo.fiSP_to_CalleeSaved_delta);
-        printf("            fiSP_to_PSP_slot_delta: %d\n", genFuncletInfo.fiSP_to_PSP_slot_delta);
-        printf("      fiCallerSP_to_PSP_slot_delta: %d\n", genFuncletInfo.fiCallerSP_to_PSP_slot_delta);
-        printf("                         fiSpDelta: %d\n", genFuncletInfo.fiSpDelta);
-    }
-
-    assert(genFuncletInfo.fiSP_to_CalleeSaved_delta >= 0);
-    assert(genFuncletInfo.fiSP_to_PSP_slot_delta >= 0);
-    assert(genFuncletInfo.fiCallerSP_to_PSP_slot_delta <= 0);
-    assert(genFuncletInfo.fiSpDelta < 0);
-    assert(((-genFuncletInfo.fiSpDelta) % STACK_ALIGN) == 0);
-
-    if (m_compiler->lvaPSPSym != BAD_VAR_NUM)
-    {
-        assert(genFuncletInfo.fiCallerSP_to_PSP_slot_delta ==
-               m_compiler->lvaGetCallerSPRelativeOffset(m_compiler->lvaPSPSym)); // same offset used in main function and funclet!
+        printf("              Outgoing arg space: %u\n", genFuncletInfo.fiSpDelta);
     }
 #endif // DEBUG
-}
-
-void CodeGen::genSetPSPSym(regNumber initReg, bool* pInitRegZeroed)
-{    
-    //_ASSERTE("!NYI");
-    assert(GetEmitter()->emitGeneratingPrologOrFuncletProlog());
-
-    if (m_compiler->lvaPSPSym == BAD_VAR_NUM)
-    {
-        return;  // No PSPSym needed for this function
-    }
-
-    noway_assert(isFramePointerUsed()); // We need an explicit frame pointer
-
-    // Calculate the offset from current SP to caller's SP
-    int SPtoCallerSPdelta = -genCallerSPtoInitialSPdelta();
-
-    if (m_compiler->opts.IsOSR())
-    {
-        SPtoCallerSPdelta += m_compiler->info.compPatchpointInfo->TotalFrameSize();
-    }
-
-    // Use initReg as scratch register
-    regNumber regTmp = initReg;
-    *pInitRegZeroed = false;
-    // Calculate caller's SP: addi regTmp, SP, SPtoCallerSPdelta
-    genInstrWithConstant(INS_addi, EA_PTRSIZE, regTmp, REG_SPBASE, SPtoCallerSPdelta, regTmp, false);
-
-    // Store it to PSPSym local variable: std regTmp, [FP + PSPSym_offset]
-    GetEmitter()->emitIns_S_R(INS_std, EA_PTRSIZE, regTmp, m_compiler->lvaPSPSym, 0);
-
 }
 
 //------------------------------------------------------------------------
@@ -7753,26 +7280,16 @@ XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
 XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
 */
 
-BasicBlock* CodeGen::genCallFinally(BasicBlock* block)
+void CodeGen::genCallFinally(BasicBlock* block)
 {
     assert(block->KindIs(BBJ_CALLFINALLY));
 
     BasicBlock* const nextBlock = block->Next();
 
     // Generate a call to the finally, like this:
-    //      ld/mr       r3, [fp + offset] / sp    // Load r3 with PSPSym, or sp if PSPSym is not used
     //      bl          finally-funclet
     //      b           finally-return             // Only for non-retless finally calls
     // The 'b' can be a NOP if we're going to the next block.
-
-    if (m_compiler->lvaPSPSym != BAD_VAR_NUM)
-    {
-        GetEmitter()->emitIns_R_S(INS_ld, EA_PTRSIZE, REG_R3, m_compiler->lvaPSPSym, 0);
-    }
-    else
-    {
-        GetEmitter()->emitIns_Mov(INS_mov, EA_PTRSIZE, REG_R3, REG_SPBASE, /* canSkip */ false);
-    }
 
     if (block->HasFlag(BBF_RETLESS_CALL))
     {
@@ -7793,7 +7310,7 @@ BasicBlock* CodeGen::genCallFinally(BasicBlock* block)
             instGen(INS_trap); // This should never get executed (PPC64 trap instruction)
         }
 
-        return block;
+        return;
     }
     else
     {
@@ -7801,7 +7318,7 @@ BasicBlock* CodeGen::genCallFinally(BasicBlock* block)
         // after the call is not (can not be) correct in cases where a variable has a last use in the
         // handler.  So turn off GC reporting once we execute the call and reenable after the jmp/nop
         GetEmitter()->emitDisableGC();
-        
+
         // Load the finally funclet address into R12 using the large-range 4-instruction sequence.
         GetEmitter()->emitIns_R_L(INS_addi, EA_PTRSIZE, block->GetTarget(), REG_R12,
                                    /* needLargeRange */ true);
@@ -7824,8 +7341,6 @@ BasicBlock* CodeGen::genCallFinally(BasicBlock* block)
         }
 
         GetEmitter()->emitEnableGC();
-
-        return nextBlock;
     }
 }
 #endif // TARGET_POWERPC64
