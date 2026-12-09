@@ -362,7 +362,7 @@ void CodeGen::genLclHeap(GenTree* tree)
         // GS cookie was copied intact in Step 4 — no Step 5a needed.
     }
 
-BAILOUT:
+BAILOUT: __attribute__((unused)); // Kept as a named landing point (see header comment); no goto targets it on ppc64le.
     // r31 holds caller_SP (loaded at Step 2).
     // Restore r31 = new frame base (= new r1) so that FP-relative locals are correct.
     // The prolog-saved r31 slot at caller_SP - 8 is untouched; the epilog uses it.
@@ -946,8 +946,7 @@ void CodeGen::genCodeForTreeNode(GenTree* treeNode)
 
         case GT_MEMORYBARRIER:
         {
-            CodeGen::BarrierKind barrierKind =
-                treeNode->gtFlags & GTF_MEMORYBARRIER_LOAD ? BARRIER_LOAD_ONLY : BARRIER_FULL;
+            BarrierKind barrierKind = treeNode->gtFlags & GTF_MEMORYBARRIER_LOAD ? BARRIER_LOAD_ONLY : BARRIER_FULL;
 
             instGen_MemoryBarrier(barrierKind);
             break;
@@ -1891,7 +1890,7 @@ void CodeGen::genCodeForBinary(GenTreeOp* treeNode)
 // GT_NEG on float types:    fneg fD, fB
 // GT_NOT on integer types:  nor  rA, rS, rS  (bitwise NOT: ~A = A NOR A)
 //
-void CodeGen::genCodeForNegNot(GenTree* tree)
+void CodeGen::genCodeForNegNot(GenTreeOp* tree)
 {
     assert(tree->OperIs(GT_NEG, GT_NOT));
 
@@ -2069,18 +2068,17 @@ void CodeGen::genSetGSSecurityCookie(regNumber initReg, bool* pInitRegZeroed)
 // genEmitGSCookieCheck: Generate code to check that the GS cookie
 // wasn't thrashed by a buffer overrun.
 //
-void CodeGen::genEmitGSCookieCheck(bool pushReg)
+void CodeGen::genEmitGSCookieCheck(bool tailCall)
 {
     noway_assert(m_compiler->gsGlobalSecurityCookieAddr || m_compiler->gsGlobalSecurityCookieVal);
 
-    assert(GetEmitter()->emitGCDisabled());
-
     // We need two temporary registers to load the GS cookie values and compare them.
-    // We can't use any argument registers if 'pushReg' is true (meaning we have a JMP
+    // We can't use any argument registers if 'tailCall' is true (meaning we have a JMP
     // call). They should be callee-trash registers with nothing interesting at this point.
     // LSRA has no IR node for this check so it cannot allocate registers for us.
     regNumber regGSConst = REG_GSCOOKIE_TMP_0; // R12 — call-target scratch, not an arg reg, not VSD cell
     regNumber regGSValue = REG_GSCOOKIE_TMP_1; // R11 — frame-loaded value only, dead after cmpd
+    assert(genGetGSCookieTempRegs(tailCall) == (genRegMask(regGSConst) | genRegMask(regGSValue)));
 
     if (m_compiler->gsGlobalSecurityCookieAddr == nullptr)
     {
@@ -3191,7 +3189,7 @@ void CodeGen::genCodeForStoreLclVar(GenTreeLclVar* lclNode)
     {
         // This is the case of storing to a multi-reg HFA local from a fixed-size SIMD type.
         // Note: PPC64LE may not support HFA in the same way as ARM64, but keeping structure similar
-        assert(varTypeIsSIMD(data) && varDsc->lvIsHfa());
+        assert(varTypeIsSIMD(data));
         regNumber    operandReg = genConsumeReg(data);
         unsigned int regCount   = varDsc->lvFieldCnt;
         for (unsigned i = 0; i < regCount; ++i)
@@ -3708,7 +3706,7 @@ void CodeGen::genRangeCheck(GenTree* oper)
                               indexReg, lengthReg);
 
     // Branch if (uint)index >= (uint)length → range-check failure
-    genJumpToThrowHlpBlk(EJ_ge, bndsChk->gtThrowKind, bndsChk->gtIndRngFailBB);
+    genJumpToThrowHlpBlk(EJ_ge, bndsChk->gtThrowKind);
 }
 
 //---------------------------------------------------------------------
@@ -4670,7 +4668,7 @@ void CodeGen::genCodeForIndexAddr(GenTreeIndexAddr* node)
         emit->emitIns_R_R(cmpIns, emitActualTypeSize(index->TypeGet()), indexReg, tmpReg);
 
         // Branch if (uint)index >= (uint)length → range-check failure
-        genJumpToThrowHlpBlk(EJ_ge, SCK_RNGCHK_FAIL, node->gtIndRngFailBB);
+        genJumpToThrowHlpBlk(EJ_ge, SCK_RNGCHK_FAIL);
     }
 
     // Calculate: result = base + (index * elementSize) + elementOffset
@@ -5017,7 +5015,7 @@ void CodeGen::genCallInstruction(GenTreeCall* call)
         // CORINFO_HELP_DISPATCH_INDIRECT_CALL in which case we still have the
         // indirection cell but we should not try to optimize.
         regNumber callThroughIndirReg = REG_NA;
-        if (!call->IsHelperCall(m_compiler, CORINFO_HELP_DISPATCH_INDIRECT_CALL))
+        if (!call->IsHelperCall(CORINFO_HELP_DISPATCH_INDIRECT_CALL))
         {
             callThroughIndirReg = getCallIndirectionCellReg(call);
         }
@@ -5301,7 +5299,7 @@ void CodeGen::genCodeForStoreInd(GenTreeStoreInd* tree)
 
         // The JIT_WriteBarrier / JIT_CheckedWriteBarrier helpers perform the store themselves
         // and update the card table if needed.
-        genGCWriteBarrier(tree, writeBarrierForm);
+        genGCWriteBarrier(writeBarrierForm);
 
         if (tree->IsVolatile())
         {
@@ -6043,22 +6041,24 @@ void CodeGen::genFnEpilog(BasicBlock* block)
         assert(methHnd != nullptr);
         assert(addrInfo.addr != nullptr);
 
-        emitter::EmitCallType callType;
-        void*                 addr;
-        regNumber             indCallReg;
+        EmitCallParams params;
+        params.methHnd       = methHnd;
+        params.argSize       = 0;
+        params.retSize       = EA_UNKNOWN;
+        params.secondRetSize = EA_UNKNOWN;
+        params.isJump        = true;
 
         switch (addrInfo.accessType)
         {
             case IAT_VALUE:
             case IAT_PVALUE:
-                callType   = emitter::EC_INDIR_R;
-                indCallReg = REG_DEFAULT_HELPER_CALL_TARGET;
-                addr       = nullptr;
-                instGen_Set_Reg_To_Imm(EA_HANDLE_CNS_RELOC, indCallReg, (ssize_t)addrInfo.addr);
+                params.callType = EC_INDIR_R;
+                params.ireg     = REG_DEFAULT_HELPER_CALL_TARGET;
+                instGen_Set_Reg_To_Imm(EA_HANDLE_CNS_RELOC, params.ireg, (ssize_t)addrInfo.addr);
                 if (addrInfo.accessType == IAT_PVALUE)
                 {
-                    emit->emitIns_R_R_I(INS_ld, EA_PTRSIZE, indCallReg, indCallReg, 0);
-                    regSet.verifyRegUsed(indCallReg);
+                    emit->emitIns_R_R_I(INS_ld, EA_PTRSIZE, params.ireg, params.ireg, 0);
+                    regSet.verifyRegUsed(params.ireg);
                 }
                 break;
 
@@ -6068,26 +6068,9 @@ void CodeGen::genFnEpilog(BasicBlock* block)
         }
 
         // Move target address to CTR for indirect jump
-        emit->emitIns_R(INS_mtctr, EA_PTRSIZE, indCallReg);
+        emit->emitIns_R(INS_mtctr, EA_PTRSIZE, params.ireg);
 
-        // clang-format off
-        emit->emitIns_Call(callType,
-                           methHnd,
-                           INDEBUG_LDISASM_COMMA(nullptr)
-                           addr,
-                           0,          // argSize
-                           EA_UNKNOWN, // retSize
-                           EA_UNKNOWN, // secondRetSize
-                           gcInfo.gcVarPtrSetCur,
-                           gcInfo.gcRegGCrefSetCur,
-                           gcInfo.gcRegByrefSetCur,
-                           DebugInfo(),
-                           indCallReg, // ireg
-                           REG_NA,     // xreg
-                           0,          // xmul
-                           0,          // disp
-                           true);      // isJump
-        // clang-format on
+        genEmitCallWithCurrentGC(params);
     }
     else
     {
@@ -6106,7 +6089,7 @@ void CodeGen::genFnEpilog(BasicBlock* block)
 //    pInitRegZeroed - OUT parameter. *pInitRegZeroed is set to 'true' if this method sets initReg register to zero,
 //                     'false' if initReg was set to a non-zero value, and left unchanged if initReg was not touched.
 //
-void CodeGen::genPushCalleeSavedRegisters()
+void CodeGen::genPushCalleeSavedRegisters(regNumber initReg, bool* pInitRegZeroed)
 {
     assert(GetEmitter()->emitGeneratingPrologOrFuncletProlog());
 
@@ -6560,7 +6543,7 @@ bool CodeGenInterface::genIsGeneratingPrologOrFuncletProlog() const
 
 int CodeGenInterface::genTotalFrameSize() const
 {
-    assert(!IsUninitialized(m_compiler->compCalleeRegsPushed));
+    assert(m_compiler->compCalleeRegsPushed != UninitializedWord<unsigned>());
 
     // PPC64LE ELFv2 ABI frame layout:
     // - 32 bytes: Linkage area (back chain, CR save, LR save, TOC save, etc.)
@@ -6886,7 +6869,7 @@ void CodeGen::genAllocLclFrame(unsigned frameSize, regNumber initReg, bool* pIni
     // which has only one guard page by default. Note that we probe here for PPC64LE, but we don't alter SP.
     target_size_t lastTouchDelta = 0;
 
-    assert(!m_compiler->info.compPublishStubParam || (REG_SECRET_STUB_PARAM != initReg));
+    assert((genRegMask(initReg) & calleeRegArgMaskLiveIn) == 0); // initReg is not a live incoming argument reg
 
     if (frameSize < pageSize)
     {
@@ -7192,7 +7175,7 @@ void CodeGen::genZeroInitFrameUsingBlockInit(int untrLclHi, int untrLclLo, regNu
         // pre-existing emitter limitation where addi with a constant outside the 1-bit small
         // constant range [-1, 0] may be mis-encoded for non-jump instrDescCns descriptors.
         regMaskTP availMask = regSet.rsGetModifiedRegsMask() | RBM_INT_CALLEE_TRASH;
-        availMask &= ~intRegState.rsCalleeRegArgMaskLiveIn;
+        availMask &= ~calleeRegArgMaskLiveIn;
         availMask &= ~genRegMask(initReg);
         availMask &= ~RBM_R0; // R0 cannot be used as a base register in D/DS-form stores
 
