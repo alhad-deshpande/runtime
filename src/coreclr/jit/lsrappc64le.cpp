@@ -110,7 +110,7 @@ SingleTypeRegSet LinearScan::filterConsecutiveCandidates(SingleTypeRegSet  float
 bool LinearScan::BuildDefForHfaLclFld(GenTreeLclFld* lclFld)
 {
     unsigned varNum = lclFld->GetLclNum();
-    LclVarDsc* varDsc = compiler->lvaGetDesc(varNum);
+    LclVarDsc* varDsc = m_compiler->lvaGetDesc(varNum);
     
     // Check if this is an HFA struct parameter with ABI info
     if (!varDsc->lvIsParam || !varTypeIsStruct(varDsc))
@@ -132,7 +132,7 @@ bool LinearScan::BuildDefForHfaLclFld(GenTreeLclFld* lclFld)
     var_types hfaType = TYP_UNDEF;
     unsigned numFields = 0;
     if (classHnd == NO_CLASS_HANDLE ||
-        !IsPpc64leHfaLikeStruct(compiler, classHnd, &hfaType, &numFields))
+        !IsPpc64leHfaLikeStruct(m_compiler, classHnd, &hfaType, &numFields))
     {
         return false;
     }
@@ -151,7 +151,7 @@ bool LinearScan::BuildDefForHfaLclFld(GenTreeLclFld* lclFld)
            varNum, varTypeName(hfaType), numFields);
     
     // This is an HFA struct - check ABI passing information
-    const ABIPassingInformation& abiInfo = compiler->lvaGetParameterABIInfo(varNum);
+    const ABIPassingInformation& abiInfo = m_compiler->lvaGetParameterABIInfo(varNum);
     unsigned fieldOffset = lclFld->GetLclOffs();
     unsigned fieldSize = (hfaType == TYP_FLOAT) ? 4 : 8;
     
@@ -485,7 +485,7 @@ int LinearScan::BuildPutArgStk(GenTreePutArgStk* argNode)
             
             if (src->OperIs(GT_LCL_VAR, GT_LCL_FLD))
             {
-                LclVarDsc* varDsc = compiler->lvaGetDesc(src->AsLclVarCommon()->GetLclNum());
+                LclVarDsc* varDsc = m_compiler->lvaGetDesc(src->AsLclVarCommon()->GetLclNum());
                 layout = varDsc->GetLayout();
             }
             else if (src->OperIs(GT_BLK))
@@ -500,7 +500,7 @@ int LinearScan::BuildPutArgStk(GenTreePutArgStk* argNode)
                 {
                     var_types hfaType = TYP_UNDEF;
                     unsigned hfaSlots = 0;
-                    isHfa = IsPpc64leHfaLikeStruct(compiler, structHnd, &hfaType, &hfaSlots);
+                    isHfa = IsPpc64leHfaLikeStruct(m_compiler, structHnd, &hfaType, &hfaSlots);
                 }
             }
             
@@ -922,7 +922,7 @@ int LinearScan::BuildNode(GenTree* tree)
  {
             assert(dstCount == 0);
 
-            if (compiler->codeGen->gcInfo.gcIsWriteBarrierStoreIndNode(tree->AsStoreInd()))
+            if (m_compiler->codeGen->gcInfo.gcIsWriteBarrierStoreIndNode(tree->AsStoreInd()))
             {
                 srcCount = BuildGCWriteBarrier(tree);
                 break;
@@ -1083,7 +1083,7 @@ int LinearScan::BuildNode(GenTree* tree)
 	case GT_STORE_LCL_VAR:
 	    if (tree->IsMultiRegLclVar() && isCandidateMultiRegLclVar(tree->AsLclVar()))
 	    {
-	        dstCount = compiler->lvaGetDesc(tree->AsLclVar())->lvFieldCnt;
+	        dstCount = m_compiler->lvaGetDesc(tree->AsLclVar())->lvFieldCnt;
 	    }
 	    FALLTHROUGH;
 
@@ -1286,7 +1286,7 @@ int LinearScan::BuildNode(GenTree* tree)
               {
                     // GT_DIV may need a temporary register for the signed-overflow
                     // check (MinInt / -1) emitted by genCodeForDivMod.
-                    ExceptionSetFlags exceptions = tree->OperExceptions(compiler);
+                    ExceptionSetFlags exceptions = tree->OperExceptions(m_compiler);
                     if ((exceptions & ExceptionSetFlags::ArithmeticException) != ExceptionSetFlags::None)
                     {
                         buildInternalIntRegisterDefForNode(tree);
@@ -1369,7 +1369,7 @@ int LinearScan::BuildNode(GenTree* tree)
           
         	  // If index needs widening from 32-bit to 64-bit, we may need another temp
         	 	 if (!tree->AsIndexAddr()->Index()->TypeIs(TYP_I_IMPL) &&
-        	 	     !(isPow2(tree->AsIndexAddr()->gtElemSize) && (tree->AsIndexAddr()->gtElemSize <= 32768)))
+        	 	     !(isPow2(tree->AsIndexAddr()->GetElemSize) && (tree->AsIndexAddr()->gtElemSize <= 32768)))
         	 	 {
         	 	     buildInternalIntRegisterDefForNode(tree);
         	 	 }
@@ -1455,7 +1455,7 @@ int LinearScan::BuildNode(GenTree* tree)
 	           BuildUse(tree->gtGetOp1());
 	           srcCount = 1;
 	           assert(dstCount == 0);
-	           killMask = compiler->compHelperCallKillSet(CORINFO_HELP_STOP_FOR_GC);
+	           killMask = m_compiler->compHelperCallKillSet(CORINFO_HELP_STOP_FOR_GC);
 	           BuildKills(tree, killMask);
 	           break;
 
@@ -1524,7 +1524,7 @@ int LinearScan::BuildNode(GenTree* tree)
 	   assert((dstCount < 2) || tree->IsMultiRegNode());
 	   assert(isLocalDefUse == (tree->IsValue() && tree->IsUnusedValue()));
 	   assert(!tree->IsValue() || (dstCount != 0));
-	   assert(dstCount == tree->GetRegisterDstCount(compiler));
+	   assert(dstCount == tree->GetRegisterDstCount(m_compiler));
 	   return srcCount;
 }
 
@@ -1571,7 +1571,7 @@ int LinearScan::BuildLclHeap(GenTree* tree)
 	   if (size->IsCnsIntOrI())
 	   {
 	       assert(size->isContained());
-	       size_t sizeVal = size->AsIntCon()->gtIconVal;
+	       size_t sizeVal = size->AsIntCon()->IconValue;
 	       if (sizeVal != 0)
 	       {
 	           buildInternalIntRegisterDefForNode(tree); // regCtr (loop counter)
@@ -1674,7 +1674,7 @@ int LinearScan::BuildConsecutiveRegistersForUse(GenTree* treeNode, GenTree* rmwN
     
     if (treeNode->OperIsFieldList())
     {
-        assert(compiler->info.compNeedsConsecutiveRegisters);
+        assert(m_compiler->info.compNeedsConsecutiveRegisters);
 
         unsigned     regCount    = 0;
         RefPosition* firstRefPos = nullptr;
@@ -1808,7 +1808,7 @@ int LinearScan::BuildConsecutiveRegistersForUse(GenTree* treeNode, GenTree* rmwN
 void LinearScan::BuildConsecutiveRegistersForDef(GenTree* treeNode, int registerCount)
 {
     assert(registerCount > 1);
-    assert(compiler->info.compNeedsConsecutiveRegisters);
+    assert(m_compiler->info.compNeedsConsecutiveRegisters);
 
     RefPosition* currRefPos = nullptr;
     RefPosition* lastRefPos = nullptr;

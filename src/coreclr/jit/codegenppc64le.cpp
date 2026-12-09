@@ -152,7 +152,7 @@ void CodeGen::genLclHeap(GenTree* tree)
     if (size->IsCnsIntOrI())
     {
         assert(size->isContained());
-        amount = size->AsIntCon()->gtIconVal;
+        amount = size->AsIntCon()->IconValue();
         if (amount == 0)
         {
             // Zero size: return null in targetReg without modifying SP/FP
@@ -395,9 +395,9 @@ BAILOUT:
             // regTCB = Thread* (loaded from compLvFrameListRoot local)
             emit->emitIns_R_S(INS_ld, EA_PTRSIZE, regTCB, m_compiler->info.compLvFrameListRoot, 0);
 
-            // regFrameAddr = &InlinedCallFrame (r31 + inlinedFrameOffset + offsetOfFrameVptr)
+            // regFrameAddr = &InlinedCallFrame (r31 + inlinedFrameOffset + offsetOfFrameLink)
             emit->emitIns_R_S(INS_addi, EA_PTRSIZE, regFrameAddr, m_compiler->lvaInlinedPInvokeFrameVar,
-                              callFrameInfo.offsetOfFrameVptr);
+                              callFrameInfo.offsetOfFrameLink);
 
             // Thread->m_pFrame = regFrameAddr
             emit->emitIns_R_R_I(INS_std, EA_PTRSIZE, regFrameAddr, regTCB, eeInfo->offsetOfThreadFrame);
@@ -844,7 +844,7 @@ void CodeGen::genCodeForTreeNode(GenTree* treeNode)
 	       case GT_NEG:
 	       case GT_NOT:
 	           genConsumeRegs(treeNode->gtGetOp1());
-	           genCodeForNegNot(treeNode);
+	           genCodeForNegNot(treeNode->AsOp());
 	           break;
 
 	       case GT_BSWAP:
@@ -879,7 +879,7 @@ void CodeGen::genCodeForTreeNode(GenTree* treeNode)
 
 	case GT_CATCH_ARG:
 
-	           noway_assert(handlerGetsXcptnObj(m_compiler->compCurBB->bbCatchTyp));
+	           noway_assert(handlerGetsXcptnObj(m_compiler->compCurBB->GetCatchType()));
 
 	           /* Catch arguments get passed in a register. genCodeForBBlist()
 	              would have marked it as holding a GC object, but not used. */
@@ -2030,7 +2030,7 @@ void CodeGen::genCodeForBswap(GenTree* tree)
 //
 void CodeGen::genSetGSSecurityCookie(regNumber initReg, bool* pInitRegZeroed)
 {
-    assert(m_compiler->compGeneratingProlog);
+    assert(GetEmitter()->emitGeneratingPrologOrFuncletProlog());
 
     if (!m_compiler->getNeedsGSSecurityCookie())
     {
@@ -2203,7 +2203,7 @@ void CodeGen::genPutArgStk(GenTreePutArgStk* treeNode)
     if (treeNode->putInIncomingArgArea())
     {
         varNumOut    = getFirstArgWithStackSlot();
-        argOffsetMax = m_compiler->compArgSize;
+        argOffsetMax = m_compiler->lvaParameterStackSize;
 #if FEATURE_FASTTAILCALL
         // This must be a fast tail call.
         assert(treeNode->gtCall->IsFastTailCall());
@@ -2311,7 +2311,7 @@ void CodeGen::genPutArgStk(GenTreePutArgStk* treeNode)
             {
                 srcLclNode        = source->AsLclVarCommon();
                 layout            = srcLclNode->GetLayout(m_compiler);
-                LclVarDsc* varDsc = compiler->lvaGetDesc(srcLclNode);
+                LclVarDsc* varDsc = m_compiler->lvaGetDesc(srcLclNode);
 
                 // This struct must live on the stack frame.
                 assert(varDsc->lvOnFrame && !varDsc->lvRegister);
@@ -2386,7 +2386,7 @@ void CodeGen::genPutArgStk(GenTreePutArgStk* treeNode)
             CORINFO_CLASS_HANDLE structHnd = NO_CLASS_HANDLE;
             if (srcLclNode != nullptr)
             {
-                LclVarDsc* varDsc = compiler->lvaGetDesc(srcLclNode->GetLclNum());
+                LclVarDsc* varDsc = m_compiler->lvaGetDesc(srcLclNode->GetLclNum());
                 structHnd = varDsc->lvClassHnd;
             }
             if (structHnd == NO_CLASS_HANDLE)
@@ -3624,9 +3624,9 @@ void CodeGen::genCreateAndStoreGCInfo(unsigned            codeSize,
                                       unsigned            prologSize,
 				      unsigned epilogSize DEBUGARG(void* codePtr))
 {
-    IAllocator*    allowZeroAlloc = new (m_compiler, CMK_GC) CompIAllocator(compiler->getAllocatorGC());
+    IAllocator*    allowZeroAlloc = new (m_compiler, CMK_GC) CompIAllocator(m_compiler->getAllocatorGC());
     GcInfoEncoder* gcInfoEncoder  = new (m_compiler, CMK_GC)
-        GcInfoEncoder(compiler->info.compCompHnd, compiler->info.compMethodInfo, allowZeroAlloc, NOMEM);
+        GcInfoEncoder(m_compiler->info.compCompHnd, m_compiler->info.compMethodInfo, allowZeroAlloc, NOMEM);
     assert(gcInfoEncoder != nullptr);
 
     // Follow the code pattern of the x86 gc info encoder
@@ -3644,19 +3644,19 @@ void CodeGen::genCreateAndStoreGCInfo(unsigned            codeSize,
     // Now we can actually use those slot ID's to declare live ranges.
     gcInfo.gcMakeRegPtrTable(gcInfoEncoder, codeSize, prologSize, GCInfo::MAKE_REG_PTR_MODE_DO_WORK, &callCnt);
 
-    if (compiler->opts.IsReversePInvoke())
+    if (m_compiler->opts.IsReversePInvoke())
     {
         unsigned reversePInvokeFrameVarNumber = m_compiler->lvaReversePInvokeFrameVar;
         assert(reversePInvokeFrameVarNumber != BAD_VAR_NUM);
-        const LclVarDsc* reversePInvokeFrameVar = compiler->lvaGetDesc(reversePInvokeFrameVarNumber);
+        const LclVarDsc* reversePInvokeFrameVar = m_compiler->lvaGetDesc(reversePInvokeFrameVarNumber);
         gcInfoEncoder->SetReversePInvokeFrameSlot(reversePInvokeFrameVar->GetStackOffset());
     }
 
     gcInfoEncoder->Build();
 
     // GC Encoder automatically puts the GC info in the right spot
-    compiler->compInfoBlkAddr = gcInfoEncoder->Emit();
-    compiler->compInfoBlkSize = 0; // not exposed by the GCEncoder interface
+    m_compiler->compInfoBlkAddr = gcInfoEncoder->Emit();
+    m_compiler->compInfoBlkSize = 0; // not exposed by the GCEncoder interface
 }
 
 
@@ -4452,7 +4452,7 @@ void CodeGen::genCodeForLclFld(GenTreeLclFld* tree)
             }
         }
         
-        if (classHnd != NO_CLASS_HANDLE && IsPpc64leHfaLikeStruct(compiler, classHnd, &hfaType, &hfaSlots))
+        if (classHnd != NO_CLASS_HANDLE && IsPpc64leHfaLikeStruct(m_compiler, classHnd, &hfaType, &hfaSlots))
         {
             isHfaParam = varDsc->lvIsParam;
 
@@ -4476,7 +4476,7 @@ void CodeGen::genCodeForLclFld(GenTreeLclFld* tree)
     // For split HFA parameters, check if this field is passed on the stack or in a register
     if (isHfaParam && varDsc->lvIsParam)
     {
-        const ABIPassingInformation& abiInfo = compiler->lvaGetParameterABIInfo(varNum);
+        const ABIPassingInformation& abiInfo = m_compiler->lvaGetParameterABIInfo(varNum);
         unsigned fieldSize = (hfaType == TYP_FLOAT) ? 4 : 8;
         
         // Find which segment this field offset belongs to
@@ -4506,7 +4506,7 @@ void CodeGen::genCodeForLclFld(GenTreeLclFld* tree)
                     // Field was passed on the caller's stack - load from caller's stack frame.
                     int stackOffset = segment.GetStackOffset();
 
-                    if (compiler->compLocallocUsed)
+                    if (m_compiler->compLocallocUsed)
                     {
                         // When localloc has been used, r1 may have been moved down by the localloc
                         // block(s). The ELFv2 backchain word at 0(r1) always holds the original
@@ -4560,7 +4560,7 @@ void CodeGen::genCodeForLclFld(GenTreeLclFld* tree)
     // On PPC64LE, incoming stack parameters live in the caller's stack frame.
     // When localloc has been used, r1 may have been displaced; walk the ELFv2
     // backchain (0(r1) == original caller's SP) and access via GetStackOffset().
-    if (compiler->compLocallocUsed && varDsc->lvIsParam && !varDsc->lvIsRegArg)
+    if (m_compiler->compLocallocUsed && varDsc->lvIsParam && !varDsc->lvIsRegArg)
     {
         int stackOffset = varDsc->GetStackOffset() + offs;
 
@@ -4677,10 +4677,10 @@ void CodeGen::genCodeForIndexAddr(GenTreeIndexAddr* node)
     
     // Can we use a shift instruction for multiply?
     // PowerPC shift instructions can shift by 0-63 bits
-    if (isPow2(node->gtElemSize) && (node->gtElemSize <= (1ULL << 63)))
+    if (isPow2(node->GetElemSize()))
     {
         DWORD scale;
-        BitScanForward(&scale, node->gtElemSize);
+        BitScanForward(&scale, node->GetElemSize());
 
         if (scale == 0)
         {
@@ -4702,7 +4702,7 @@ void CodeGen::genCodeForIndexAddr(GenTreeIndexAddr* node)
     else // Non-power-of-2 element size, use multiply
     {
         // Load element size into tmpReg
-        instGen_Set_Reg_To_Imm(EA_PTRSIZE, tmpReg, (ssize_t)node->gtElemSize);
+        instGen_Set_Reg_To_Imm(EA_PTRSIZE, tmpReg, (ssize_t)node->GetElemSize());
 
         // Multiply: tmpReg = index * elementSize.
         // Use ppc64UseWideArith so the instruction is selected from the index
@@ -4782,7 +4782,7 @@ void CodeGen::genCall(GenTreeCall* call)
             assert((genRegMask(tmpReg) & RBM_INT_CALLEE_TRASH) == genRegMask(tmpReg));
 
             regNumber callAddrReg =
-                call->IsVirtualStubRelativeIndir() ? compiler->virtualStubParamInfo->GetReg() : REG_R2R_INDIRECT_PARAM;
+                call->IsVirtualStubRelativeIndir() ? m_compiler->virtualStubParamInfo->GetReg() : REG_R2R_INDIRECT_PARAM;
             GetEmitter()->emitIns_R_R_I(ins_Load(TYP_I_IMPL), emitActualTypeSize(TYP_I_IMPL), tmpReg, callAddrReg, 0);
             // We will use this again when emitting the jump in genCallInstruction in the epilog
             internalRegisters.Add(call, genRegMask(tmpReg));
@@ -4796,7 +4796,7 @@ void CodeGen::genCall(GenTreeCall* call)
     // the GC pointer state before the callsite.
     // We can't utilize the typical lazy killing of GC pointers
     // at (or inside) the callsite.
-    if (compiler->killGCRefs(call))
+    if (m_compiler->killGCRefs(call))
     {
         genDefineTempLabel(genCreateTempLabel());
     }
@@ -4812,8 +4812,8 @@ void CodeGen::genCall(GenTreeCall* call)
     regMaskTP killMask = RBM_CALLEE_TRASH;
     if (call->IsHelperCall())
     {
-        CorInfoHelpFunc helpFunc = compiler->eeGetHelperNum(call->gtCallMethHnd);
-        killMask                 = compiler->compHelperCallKillSet(helpFunc);
+        CorInfoHelpFunc helpFunc = m_compiler->eeGetHelperNum(call->gtCallMethHnd);
+        killMask                 = m_compiler->compHelperCallKillSet(helpFunc);
     }
 
     assert((gcInfo.gcRegGCrefSetCur & killMask) == 0);
@@ -4914,9 +4914,9 @@ void CodeGen::genCallInstruction(GenTreeCall* call)
     // an IL to native mapping record for the call, to support managed return value debugging.
     // We don't want tail call helper calls that were converted from normal calls to get a record,
     // so we skip this hash table lookup logic in that case.
-    if (compiler->opts.compDbgInfo && compiler->genCallSite2DebugInfoMap != nullptr && !call->IsTailCall())
+    if (m_compiler->opts.compDbgInfo && m_compiler->genCallSite2DebugInfoMap != nullptr && !call->IsTailCall())
     {
-        (void)compiler->genCallSite2DebugInfoMap->Lookup(call, &di);
+        (void)m_compiler->genCallSite2DebugInfoMap->Lookup(call, &di);
     }
 
     CORINFO_SIG_INFO* sigInfo = nullptr;
@@ -4934,7 +4934,7 @@ void CodeGen::genCallInstruction(GenTreeCall* call)
 
         // The epilog may use and trash REG_GSCOOKIE_TMP_0/1. Make sure we have no
         // non-standard args that may be trash if this is a tailcall.
-        if (compiler->getNeedsGSSecurityCookie())
+        if (m_compiler->getNeedsGSSecurityCookie())
         {
             trashedByEpilog |= genRegMask(REG_GSCOOKIE_TMP_0);
             trashedByEpilog |= genRegMask(REG_GSCOOKIE_TMP_1);
@@ -4942,9 +4942,9 @@ void CodeGen::genCallInstruction(GenTreeCall* call)
 
         for (CallArg& arg : call->gtArgs.Args())
         {
-            for (unsigned i = 0; i < arg.NewAbiInfo.NumSegments; i++)
+            for (unsigned i = 0; i < arg.AbiInfo.NumSegments; i++)
             {
-                const ABIPassingSegment& seg = arg.NewAbiInfo.Segment(i);
+                const ABIPassingSegment& seg = arg.AbiInfo.Segment(i);
                 if (seg.IsPassedInRegister() && ((trashedByEpilog & seg.GetRegisterMask()) != 0))
                 {
                     JITDUMP("Tail call node:\n");
@@ -5017,7 +5017,7 @@ void CodeGen::genCallInstruction(GenTreeCall* call)
         // CORINFO_HELP_DISPATCH_INDIRECT_CALL in which case we still have the
         // indirection cell but we should not try to optimize.
         regNumber callThroughIndirReg = REG_NA;
-        if (!call->IsHelperCall(compiler, CORINFO_HELP_DISPATCH_INDIRECT_CALL))
+        if (!call->IsHelperCall(m_compiler, CORINFO_HELP_DISPATCH_INDIRECT_CALL))
         {
             callThroughIndirReg = getCallIndirectionCellReg(call);
         }
@@ -5094,11 +5094,11 @@ void CodeGen::genCallInstruction(GenTreeCall* call)
 #endif // FEATURE_READYTORUN
                 if (call->IsHelperCall())
                 {
-                    CorInfoHelpFunc helperNum = compiler->eeGetHelperNum(methHnd);
+                    CorInfoHelpFunc helperNum = m_compiler->eeGetHelperNum(methHnd);
                     noway_assert(helperNum != CORINFO_HELP_UNDEF);
 
                     void* pAddr = nullptr;
-                    addr        = compiler->compGetHelperFtn(helperNum, (void**)&pAddr);
+                    addr        = m_compiler->compGetHelperFtn(helperNum, (void**)&pAddr);
                     assert(pAddr == nullptr);
                 }
                 else
@@ -5129,7 +5129,7 @@ void CodeGen::genCallInstruction(GenTreeCall* call)
             // GenericPInvokeCalliHelper needs. The stub's effective calling convention is:
             //   r0  = unmanaged target   (raw pointer)
             //   r11 = VASigCookie*       (REG_PINVOKE_COOKIE_PARAM)
-            if (call->IsHelperCall() && (compiler->eeGetHelperNum(methHnd) == CORINFO_HELP_PINVOKE_CALLI))
+            if (call->IsHelperCall() && (m_compiler->eeGetHelperNum(methHnd) == CORINFO_HELP_PINVOKE_CALLI))
             {
                 // mr r0, r12  — save unmanaged target before r12 is clobbered
                 GetEmitter()->emitIns_Mov(INS_mov, EA_PTRSIZE, REG_R0, REG_R12, /* canSkip */ false);
@@ -5525,7 +5525,7 @@ void CodeGen::genCodeForCpObj(GenTreeBlk* cpObjNode)
     }
 
     bool dstOnStack =
-        dstAddr->gtSkipReloadOrCopy()->OperIs(GT_LCL_ADDR) || cpObjNode->GetLayout()->IsStackOnly(compiler);
+        dstAddr->gtSkipReloadOrCopy()->OperIs(GT_LCL_ADDR) || cpObjNode->GetLayout()->IsStackOnly(m_compiler);
 
 #ifdef DEBUG
     assert(!dstAddr->isContained());
@@ -5839,7 +5839,7 @@ void CodeGen::genCodeForMemmove(GenTreeBlk* tree)
     
 
 // clang-format off
-const CodeGen::GenConditionDesc CodeGen::GenConditionDesc::map[32]
+const GenConditionDesc GenConditionDesc::map[32]
 {
     { },       // NONE  (index 0)
     { },       // 1     (index 1)
@@ -5890,8 +5890,6 @@ void CodeGen::genFnEpilog(BasicBlock* block)
 {
     assert(block != nullptr);
 
-    ScopedSetVariable<bool> _setGeneratingEpilog(&compiler->compGeneratingEpilog, true);
-
     bool jmpEpilog = block->HasFlag(BBF_HAS_JMP);
 
     GenTree* lastNode = block->lastNode();
@@ -5905,7 +5903,7 @@ void CodeGen::genFnEpilog(BasicBlock* block)
     if (jmpEpilog && (lastNode->gtOper == GT_JMP))
     {
         methHnd = (CORINFO_METHOD_HANDLE)lastNode->AsVal()->gtVal1;
-        compiler->info.compCompHnd->getFunctionEntryPoint(methHnd, &addrInfo);
+        m_compiler->info.compCompHnd->getFunctionEntryPoint(methHnd, &addrInfo);
     }
 
     regMaskTP regsToRestoreMask = regSet.rsGetModifiedCalleeSavedRegsMask();
@@ -5916,13 +5914,13 @@ void CodeGen::genFnEpilog(BasicBlock* block)
     const int LINKAGE_AREA_SIZE    = 32;
     const int PARAM_SAVE_AREA_SIZE = 64;
     int paramSaveArea = PARAM_SAVE_AREA_SIZE;
-    if (compiler->info.compArgsCount > 0 && compiler->compArgSize > PARAM_SAVE_AREA_SIZE)
+    if (m_compiler->info.compArgsCount > 0 && m_compiler->lvaParameterStackSize > PARAM_SAVE_AREA_SIZE)
     {
-        paramSaveArea = compiler->compArgSize;
+        paramSaveArea = m_compiler->lvaParameterStackSize;
     }
     // The callee-saved area must start above the end of all locals (including PSPSym/MonAcquired,
     // which are already part of compLclFrameSize); otherwise it overlaps the last locals.
-    int localFrameSize = LINKAGE_AREA_SIZE + paramSaveArea + compiler->compLclFrameSize;
+    int localFrameSize = LINKAGE_AREA_SIZE + paramSaveArea + m_compiler->compLclFrameSize;
 
     constexpr int FP_backchain_save_offset = -8;
     constexpr int LR_save_offset = 16;
@@ -5957,7 +5955,7 @@ void CodeGen::genFnEpilog(BasicBlock* block)
         }
     }
 
-    compiler->unwindBegEpilog();
+    m_compiler->unwindBegEpilog();
 
     for (int regNum = REG_F31; regNum >= REG_F14; regNum--)
     {
@@ -5968,7 +5966,7 @@ void CodeGen::genFnEpilog(BasicBlock* block)
         {
             offset -= REGSIZE_BYTES;
             emit->emitIns_R_R_I(INS_lfd, EA_8BYTE, reg, REG_SPBASE, offset);
-            compiler->unwindSaveReg(reg, offset);
+            m_compiler->unwindSaveReg(reg, offset);
         }
     }
 
@@ -5981,22 +5979,22 @@ void CodeGen::genFnEpilog(BasicBlock* block)
         {
             offset -= REGSIZE_BYTES;
             emit->emitIns_R_R_I(INS_ld, EA_PTRSIZE, reg, REG_SPBASE, offset);
-            compiler->unwindSaveReg(reg, offset);
+            m_compiler->unwindSaveReg(reg, offset);
         }
     }
 
     // Restore caller SP, then restore R31 from caller_SP - 8.
-    if (compiler->compLocallocUsed)
+    if (m_compiler->compLocallocUsed)
     {
         // ld r1, 0(r1): r1 = caller_SP (ELFv2 backchain written by genLclHeap at 0(new_r1))
         // The backchain word holds the value of caller_SP, so a single load is sufficient.
         emit->emitIns_R_R_I(INS_ld, EA_PTRSIZE, REG_SPBASE, REG_SPBASE, 0);
-        compiler->unwindRestoreSPFromBackchain();
+        m_compiler->unwindRestoreSPFromBackchain();
 
         // Localloc unwind semantics are handled separately. Preserve the
         // existing machine-code restore from caller_SP - 8 for now.
         emit->emitIns_R_R_I(INS_ld, EA_PTRSIZE, REG_FP, REG_SPBASE, FP_backchain_save_offset);
-        compiler->unwindRestoreFPFromCallerSPMinusEight();
+        m_compiler->unwindRestoreFPFromCallerSPMinusEight();
     }
     else
     {
@@ -6015,22 +6013,22 @@ void CodeGen::genFnEpilog(BasicBlock* block)
             emit->emitIns_R_R_I(INS_ld, EA_PTRSIZE, REG_SPBASE, REG_SPBASE, 0);
         }
         // Restore caller SP in the virtual unwind context.
-	compiler->unwindAllocStack(totalFrameSize);
+	m_compiler->unwindAllocStack(totalFrameSize);
 
 	// SP is now caller-SP; R31 was saved at caller_SP - 8.
 	emit->emitIns_R_R_I(INS_ld, EA_PTRSIZE, REG_FP, REG_SPBASE, FP_backchain_save_offset);
-	compiler->unwindRestoreFPFromCallerSPMinusEight();
+	m_compiler->unwindRestoreFPFromCallerSPMinusEight();
     }
 
     // r1 is now caller_SP.
     emit->emitIns_R_R_I(INS_ld, EA_PTRSIZE, REG_R0, REG_SPBASE, LR_save_offset);
-    compiler->unwindSaveReg(REG_R0, LR_save_offset);
+    m_compiler->unwindSaveReg(REG_R0, LR_save_offset);
 
     emit->emitIns_R_R_I(INS_ld, EA_PTRSIZE, REG_R2, REG_SPBASE, R2_save_offset);
-    compiler->unwindSaveReg(REG_R2, R2_save_offset);
+    m_compiler->unwindSaveReg(REG_R2, R2_save_offset);
 
     emit->emitIns_R(INS_mtlr, EA_PTRSIZE, REG_R0);
-    compiler->unwindNop();
+    m_compiler->unwindNop();
 
     if (jmpEpilog)
     {
@@ -6094,10 +6092,10 @@ void CodeGen::genFnEpilog(BasicBlock* block)
     else
     {
         emit->emitIns(INS_blr);
-        compiler->unwindReturn(REG_R0);
+        m_compiler->unwindReturn(REG_R0);
     }
 
-    compiler->unwindEndEpilog();
+    m_compiler->unwindEndEpilog();
 }
 
 //------------------------------------------------------------------------
@@ -6110,7 +6108,7 @@ void CodeGen::genFnEpilog(BasicBlock* block)
 //
 void CodeGen::genPushCalleeSavedRegisters()
 {
-    assert(compiler->compGeneratingProlog);
+    assert(GetEmitter()->emitGeneratingPrologOrFuncletProlog());
 
     regMaskTP rsPushRegs = regSet.rsGetModifiedCalleeSavedRegsMask();
 
@@ -6128,16 +6126,16 @@ void CodeGen::genPushCalleeSavedRegisters()
     regSet.rsMaskCalleeSaved = rsPushRegs;
 
 #ifdef DEBUG
-    JITDUMP("Frame info. #outsz=%d; #framesz=%d; LclFrameSize=%d;\n", unsigned(compiler->lvaOutgoingArgSpaceSize),
-            genTotalFrameSize(), compiler->compLclFrameSize);
+    JITDUMP("Frame info. #outsz=%d; #framesz=%d; LclFrameSize=%d;\n", unsigned(m_compiler->lvaOutgoingArgSpaceSize),
+            genTotalFrameSize(), m_compiler->compLclFrameSize);
 
-    if (compiler->compCalleeRegsPushed != genCountBits(regSet.rsMaskCalleeSaved))
+    if (m_compiler->compCalleeRegsPushed != genCountBits(regSet.rsMaskCalleeSaved))
     {
         printf("Error: unexpected number of callee-saved registers to push. Expected: %d. Got: %d ",
-               compiler->compCalleeRegsPushed, genCountBits(rsPushRegs));
+               m_compiler->compCalleeRegsPushed, genCountBits(rsPushRegs));
         dspRegMask(rsPushRegs);
         printf("\n");
-        assert(compiler->compCalleeRegsPushed == genCountBits(rsPushRegs | RBM_FPBASE));
+        assert(m_compiler->compCalleeRegsPushed == genCountBits(rsPushRegs | RBM_FPBASE));
     }
 
     if (verbose)
@@ -6161,19 +6159,19 @@ void CodeGen::genPushCalleeSavedRegisters()
     const int PARAM_SAVE_AREA_SIZE = 64;
     
     int paramSaveArea = PARAM_SAVE_AREA_SIZE;
-    if (compiler->info.compArgsCount > 0 && compiler->compArgSize > PARAM_SAVE_AREA_SIZE)
+    if (m_compiler->info.compArgsCount > 0 && m_compiler->lvaParameterStackSize > PARAM_SAVE_AREA_SIZE)
     {
-        paramSaveArea = compiler->compArgSize;
+        paramSaveArea = m_compiler->lvaParameterStackSize;
     }
     
     // The callee-saved area must start above the end of all locals (including PSPSym/MonAcquired,
     // which are already part of compLclFrameSize); otherwise it overlaps the last locals.
-    int localFrameSize = LINKAGE_AREA_SIZE + paramSaveArea + compiler->compLclFrameSize;
+    int localFrameSize = LINKAGE_AREA_SIZE + paramSaveArea + m_compiler->compLclFrameSize;
 
 #ifdef DEBUG
-    if (compiler->opts.disAsm)
+    if (m_compiler->opts.disAsm)
     {
-        printf("Frame info. #outsz=%d; #framesz=%d; lcl=%d\n", unsigned(compiler->lvaOutgoingArgSpaceSize),
+        printf("Frame info. #outsz=%d; #framesz=%d; lcl=%d\n", unsigned(m_compiler->lvaOutgoingArgSpaceSize),
                genTotalFrameSize(), localFrameSize);
     }
 #endif
@@ -6183,12 +6181,12 @@ void CodeGen::genPushCalleeSavedRegisters()
     constexpr int R2_save_offset           = 24;
 
     GetEmitter()->emitIns_R_R_I(INS_std, EA_PTRSIZE, REG_R2, REG_SPBASE, R2_save_offset);
-    compiler->unwindSaveReg(REG_R2, R2_save_offset);
+    m_compiler->unwindSaveReg(REG_R2, R2_save_offset);
 
     GetEmitter()->emitIns_R(INS_mflr, EA_PTRSIZE, REG_R0);
-    compiler->unwindNop();
+    m_compiler->unwindNop();
     GetEmitter()->emitIns_R_R_I(INS_std, EA_PTRSIZE, REG_R0, REG_SPBASE, LR_save_offset);
-    compiler->unwindSaveReg(REG_R0, LR_save_offset);
+    m_compiler->unwindSaveReg(REG_R0, LR_save_offset);
 
     // Save the ABI linkage-area entries first, then allocate the full frame.
     // Save the incoming r31 relative to the established callee SP before
@@ -6224,7 +6222,7 @@ void CodeGen::genPushCalleeSavedRegisters()
         // SP = new SP
         GetEmitter()->emitIns_Mov(INS_mov, EA_PTRSIZE, REG_SPBASE, scratchReg, /* canSkip */ false);
     }
-    if (compiler->compLocallocUsed)
+    if (m_compiler->compLocallocUsed)
     {
         // genLclHeap moves SP down after the prolog, so "caller SP = SP + totalFrameSize" and a
         // totalFrameSize-relative r31 slot are only true before the first localloc. The ELFv2
@@ -6234,11 +6232,11 @@ void CodeGen::genPushCalleeSavedRegisters()
         //   std  r31, N-8(SP)   <->  restore_fp_from_backchain  (R31 = *(*(R1) - 8), R1 unchanged)
         // Prolog unwind codes run in reverse emission order, so the r31 restore runs first (while R1 is
         // still the callee SP) and the SP restore second.
-        compiler->unwindRestoreSPFromBackchain();
+        m_compiler->unwindRestoreSPFromBackchain();
     }
     else
     {
-        compiler->unwindAllocStack(totalFrameSize);
+        m_compiler->unwindAllocStack(totalFrameSize);
     }
 
     // Save the incoming r31 at caller_SP - 8, expressed relative to the
@@ -6246,13 +6244,13 @@ void CodeGen::genPushCalleeSavedRegisters()
     const int FP_save_offset = totalFrameSize + FP_backchain_save_offset;
     assert(FP_save_offset >= 0);
     GetEmitter()->emitIns_R_R_I(INS_std, EA_PTRSIZE, REG_FP, REG_SPBASE, FP_save_offset);
-    if (compiler->compLocallocUsed)
+    if (m_compiler->compLocallocUsed)
     {
-        compiler->unwindRestoreFPFromBackchain();
+        m_compiler->unwindRestoreFPFromBackchain();
     }
     else
     {
-        compiler->unwindSaveReg(REG_FP, FP_save_offset);
+        m_compiler->unwindSaveReg(REG_FP, FP_save_offset);
     }
 
     GetEmitter()->emitIns_Mov(INS_mov, EA_PTRSIZE, REG_FP, REG_SPBASE, /* canSkip */ false);
@@ -6273,7 +6271,7 @@ void CodeGen::genPushCalleeSavedRegisters()
         if ((maskSaveRegsInt & regMask) != RBM_NONE)
         {
             GetEmitter()->emitIns_R_R_I(INS_std, EA_PTRSIZE, reg, REG_SPBASE, offset);
-            compiler->unwindSaveReg(reg, offset);
+            m_compiler->unwindSaveReg(reg, offset);
             offset += REGSIZE_BYTES;
         }
     }
@@ -6286,14 +6284,14 @@ void CodeGen::genPushCalleeSavedRegisters()
         if ((maskSaveRegsFloat & regMask) != RBM_NONE)
         {
             GetEmitter()->emitIns_R_R_I(INS_stfd, EA_8BYTE, reg, REG_SPBASE, offset);
-            compiler->unwindSaveReg(reg, offset);
+            m_compiler->unwindSaveReg(reg, offset);
             offset += REGSIZE_BYTES;
         }
     }
 
     JITDUMP("    frame pointer offset from SP=0\n");
 
-    if (compiler->info.compIsVarArgs)
+    if (m_compiler->info.compIsVarArgs)
     {
         JITDUMP("    compIsVarArgs=true\n");
         NYI_POWERPC64("genPushCalleeSavedRegisters does not yet support compIsVarArgs");
@@ -6409,7 +6407,7 @@ bool CodeGen::genInstrWithConstant(instruction ins,
         // When we are in an unwind code region, record the extra instructions
         if (inUnwindRegion)
         {
-            compiler->unwindPadding();
+            m_compiler->unwindPadding();
         }
 
         // Convert to indexed form and use three-register encoding
@@ -6562,7 +6560,7 @@ bool CodeGenInterface::genIsGeneratingPrologOrFuncletProlog() const
 
 int CodeGenInterface::genTotalFrameSize() const
 {
-    assert(!IsUninitialized(compiler->compCalleeRegsPushed));
+    assert(!IsUninitialized(m_compiler->compCalleeRegsPushed));
 
     // PPC64LE ELFv2 ABI frame layout:
     // - 32 bytes: Linkage area (back chain, CR save, LR save, TOC save, etc.)
@@ -6584,15 +6582,15 @@ int CodeGenInterface::genTotalFrameSize() const
     
     // If we have parameters and compArgSize > 64, use compArgSize
     // (this means we have stack parameters beyond the register parameters)
-    if (compiler->info.compArgsCount > 0 && compiler->compArgSize > PARAM_SAVE_AREA_SIZE)
+    if (m_compiler->info.compArgsCount > 0 && m_compiler->lvaParameterStackSize > PARAM_SAVE_AREA_SIZE)
     {
-        paramSaveArea = compiler->compArgSize;
+        paramSaveArea = m_compiler->lvaParameterStackSize;
     }
     
     int totalFrameSize = LINKAGE_AREA_SIZE +
                          paramSaveArea +
-                         compiler->compCalleeRegsPushed * REGSIZE_BYTES +
-                         compiler->compLclFrameSize +
+                         m_compiler->compCalleeRegsPushed * REGSIZE_BYTES +
+                         m_compiler->compLclFrameSize +
                          TEMP_STORAGE_SIZE;
 
     assert(totalFrameSize >= 0);
@@ -6618,15 +6616,15 @@ void CodeGen::genProfilingLeaveCallback(unsigned helper)
 {
     assert((helper == CORINFO_HELP_PROF_FCN_LEAVE) || (helper == CORINFO_HELP_PROF_FCN_TAILCALL));
 
-    if (!compiler->compIsProfilerHookNeeded())
+    if (!m_compiler->compIsProfilerHookNeeded())
     {
         return;
     }
 
-    compiler->info.compProfilerCallback = true;
+    m_compiler->info.compProfilerCallback = true;
 
-    ssize_t methHnd = (ssize_t)compiler->compProfilerMethHnd;
-    if (compiler->compProfilerMethHndIndirected)
+    ssize_t methHnd = (ssize_t)m_compiler->compProfilerMethHnd;
+    if (m_compiler->compProfilerMethHndIndirected)
     {
         instGen_Set_Reg_To_Imm(EA_PTR_DSP_RELOC, REG_PROFILER_LEAVE_ARG_FUNC_ID, methHnd);
         GetEmitter()->emitIns_R_R_I(INS_ld, EA_PTRSIZE, REG_PROFILER_LEAVE_ARG_FUNC_ID,
@@ -6639,7 +6637,7 @@ void CodeGen::genProfilingLeaveCallback(unsigned helper)
 
     gcInfo.gcMarkRegSetNpt(RBM_PROFILER_LEAVE_ARG_FUNC_ID);
 
-    ssize_t callerSPOffset = -compiler->lvaToCallerSPRelativeOffset(0, isFramePointerUsed());
+    ssize_t callerSPOffset = -m_compiler->lvaToCallerSPRelativeOffset(0, isFramePointerUsed());
     genInstrWithConstant(INS_addi, EA_PTRSIZE, REG_PROFILER_LEAVE_ARG_CALLER_SP, genFramePointerReg(),
                          callerSPOffset, REG_PROFILER_LEAVE_ARG_CALLER_SP);
 
@@ -6656,7 +6654,7 @@ void CodeGen::instGen_Set_Reg_To_Imm(emitAttr       size,
     // reg cannot be a FP register
     assert(!genIsValidFloatReg(reg));
 
-    if (!compiler->opts.compReloc)
+    if (!m_compiler->opts.compReloc)
     {
         size = EA_SIZE(size); // Strip any Reloc flags from size if we aren't doing relocs
     }
@@ -6727,15 +6725,15 @@ void CodeGen::instGen_Set_Reg_To_Imm(emitAttr       size,
 //
 void CodeGen::genProfilingEnterCallback(regNumber initReg, bool* pInitRegZeroed)
 {
-    assert(compiler->compGeneratingProlog);
+    assert(GetEmitter()->emitGeneratingPrologOrFuncletProlog());
 
-    if (!compiler->compIsProfilerHookNeeded())
+    if (!m_compiler->compIsProfilerHookNeeded())
     {
         return;
     }
 
-    ssize_t methHnd = (ssize_t)compiler->compProfilerMethHnd;
-    if (compiler->compProfilerMethHndIndirected)
+    ssize_t methHnd = (ssize_t)m_compiler->compProfilerMethHnd;
+    if (m_compiler->compProfilerMethHndIndirected)
     {
         instGen_Set_Reg_To_Imm(EA_PTR_DSP_RELOC, REG_PROFILER_ENTER_ARG_FUNC_ID, methHnd);
         GetEmitter()->emitIns_R_R_I(INS_ld, EA_PTRSIZE, REG_PROFILER_ENTER_ARG_FUNC_ID,
@@ -6746,7 +6744,7 @@ void CodeGen::genProfilingEnterCallback(regNumber initReg, bool* pInitRegZeroed)
         instGen_Set_Reg_To_Imm(EA_PTRSIZE, REG_PROFILER_ENTER_ARG_FUNC_ID, methHnd);
     }
 
-    ssize_t callerSPOffset = -compiler->lvaToCallerSPRelativeOffset(0, isFramePointerUsed());
+    ssize_t callerSPOffset = -m_compiler->lvaToCallerSPRelativeOffset(0, isFramePointerUsed());
     genInstrWithConstant(INS_addi, EA_PTRSIZE, REG_PROFILER_ENTER_ARG_CALLER_SP, genFramePointerReg(),
                          callerSPOffset, REG_PROFILER_ENTER_ARG_CALLER_SP);
 
@@ -6785,7 +6783,7 @@ void CodeGen::genEmitHelperCall(unsigned helper, int argSize, emitAttr retSize, 
     void* addr  = nullptr;
     void* pAddr = nullptr;
 
-    addr = compiler->compGetHelperFtn((CorInfoHelpFunc)helper, &pAddr);
+    addr = m_compiler->compGetHelperFtn((CorInfoHelpFunc)helper, &pAddr);
 
     // PowerPC64 bl has a 24-bit signed offset (±32MB range). To avoid range issues,
     // always materialize the full 64-bit address and use indirect call through CTR.
@@ -6798,7 +6796,7 @@ void CodeGen::genEmitHelperCall(unsigned helper, int argSize, emitAttr retSize, 
     }
 
     regMaskTP callTargetMask = genRegMask(tempReg);
-    regMaskTP callKillSet    = compiler->compHelperCallKillSet((CorInfoHelpFunc)helper);
+    regMaskTP callKillSet    = m_compiler->compHelperCallKillSet((CorInfoHelpFunc)helper);
 
     // assert that all registers in callTargetMask are in the callKillSet
     noway_assert((callTargetMask & callKillSet) == callTargetMask);
@@ -6833,7 +6831,7 @@ void CodeGen::genEmitHelperCall(unsigned helper, int argSize, emitAttr retSize, 
     regSet.verifyRegUsed(REG_R12);
 
     // Emit the actual call instruction (indirect through CTR)
-    GetEmitter()->emitIns_Call(emitter::EC_INDIR_R, compiler->eeFindHelper(helper), INDEBUG_LDISASM_COMMA(nullptr) nullptr, argSize,
+    GetEmitter()->emitIns_Call(emitter::EC_INDIR_R, m_compiler->eeFindHelper(helper), INDEBUG_LDISASM_COMMA(nullptr) nullptr, argSize,
                                retSize, EA_UNKNOWN, gcInfo.gcVarPtrSetCur, gcInfo.gcRegGCrefSetCur,
                                gcInfo.gcRegByrefSetCur, DebugInfo(), /* IL offset */
                                REG_R12,                              /* ireg - always use R12 */
@@ -6846,7 +6844,7 @@ void CodeGen::genEmitHelperCall(unsigned helper, int argSize, emitAttr retSize, 
     GetEmitter()->emitIns_R_R_I(INS_ld, EA_PTRSIZE, REG_R2, REG_SPBASE, 24 /* R2_save_offset */);
 
     // Mark all registers that are killed by this helper call
-    regMaskTP killMask = compiler->compHelperCallKillSet((CorInfoHelpFunc)helper);
+    regMaskTP killMask = m_compiler->compHelperCallKillSet((CorInfoHelpFunc)helper);
     regSet.verifyRegistersUsed(killMask);
 }
 
@@ -6873,14 +6871,14 @@ void CodeGen::genEmitHelperCall(unsigned helper, int argSize, emitAttr retSize, 
 //
 void CodeGen::genAllocLclFrame(unsigned frameSize, regNumber initReg, bool* pInitRegZeroed, regMaskTP maskArgRegsLiveIn)
 {
-    assert(compiler->compGeneratingProlog);
+    assert(GetEmitter()->emitGeneratingPrologOrFuncletProlog());
 
     if (frameSize == 0)
     {
         return;
     }
 
-    const target_size_t pageSize = compiler->eeGetPageSize();
+    const target_size_t pageSize = m_compiler->eeGetPageSize();
 
     // What offset from the final SP was the last probe? If we haven't probed almost a complete page, and
     // if the next action on the stack might subtract from SP first, before touching the current SP, then
@@ -6888,7 +6886,7 @@ void CodeGen::genAllocLclFrame(unsigned frameSize, regNumber initReg, bool* pIni
     // which has only one guard page by default. Note that we probe here for PPC64LE, but we don't alter SP.
     target_size_t lastTouchDelta = 0;
 
-    assert(!compiler->info.compPublishStubParam || (REG_SECRET_STUB_PARAM != initReg));
+    assert(!m_compiler->info.compPublishStubParam || (REG_SECRET_STUB_PARAM != initReg));
 
     if (frameSize < pageSize)
     {
@@ -6924,7 +6922,7 @@ void CodeGen::genAllocLclFrame(unsigned frameSize, regNumber initReg, bool* pIni
         }
 
         assert(lastTouchDelta == frameSize % pageSize);
-        compiler->unwindPadding();
+        m_compiler->unwindPadding();
     }
     else
     {
@@ -6977,7 +6975,7 @@ void CodeGen::genAllocLclFrame(unsigned frameSize, regNumber initReg, bool* pIni
 
         *pInitRegZeroed = false; // The initReg does not contain zero
 
-        compiler->unwindPadding();
+        m_compiler->unwindPadding();
 
         lastTouchDelta = frameSize % pageSize;
     }
@@ -6988,7 +6986,7 @@ void CodeGen::genAllocLclFrame(unsigned frameSize, regNumber initReg, bool* pIni
         instGen_Set_Reg_To_Imm(EA_PTRSIZE, initReg, -(ssize_t)frameSize);
         // lwz r0, 0(sp + initReg) - final probe
         GetEmitter()->emitIns_R_R_I(INS_lwz, EA_4BYTE, REG_R0, REG_SPBASE, -(ssize_t)frameSize);
-        compiler->unwindPadding();
+        m_compiler->unwindPadding();
 
         regSet.verifyRegUsed(initReg);
         *pInitRegZeroed = false; // The initReg does not contain zero
@@ -7148,7 +7146,7 @@ void CodeGen::genIntToFloatCast(GenTree* treeNode)
 //
 void CodeGen::genZeroInitFrameUsingBlockInit(int untrLclHi, int untrLclLo, regNumber initReg, bool* pInitRegZeroed)
 {
-    assert(compiler->compGeneratingProlog);
+    assert(GetEmitter()->emitGeneratingPrologOrFuncletProlog());
     assert(untrLclHi > untrLclLo);
 
     emitter*  emit  = GetEmitter();
@@ -7568,11 +7566,9 @@ void CodeGen::genFuncletProlog(BasicBlock* block)
     assert(block != nullptr);
     assert(block->HasFlag(BBF_FUNCLET_BEG));
 
-    ScopedSetVariable<bool> _setGeneratingProlog(&compiler->compGeneratingProlog, true);
-
     gcInfo.gcResetForBB();
 
-    compiler->unwindBegProlog();
+    m_compiler->unwindBegProlog();
 
     bool isFilter  = (block->bbCatchTyp == BBCT_FILTER);
 
@@ -7623,12 +7619,12 @@ void CodeGen::genFuncletProlog(BasicBlock* block)
 
     // --- Save ABI linkage-area entries before allocating the frame ---
     emit->emitIns_R_R_I(INS_std, EA_PTRSIZE, REG_R2, REG_SPBASE, R2_save_offset);
-    compiler->unwindSaveReg(REG_R2, R2_save_offset);
+    m_compiler->unwindSaveReg(REG_R2, R2_save_offset);
 
     emit->emitIns_R(INS_mflr, EA_PTRSIZE, REG_R0);
-    compiler->unwindNop();
+    m_compiler->unwindNop();
     emit->emitIns_R_R_I(INS_std, EA_PTRSIZE, REG_R0, REG_SPBASE, LR_save_offset);
-    compiler->unwindSaveReg(REG_R0, LR_save_offset);
+    m_compiler->unwindSaveReg(REG_R0, LR_save_offset);
 
     // --- Allocate the frame: stdu writes the back-chain and updates r1 ---
     // For large funclet frames that exceed the DS-form limit, use the same
@@ -7652,13 +7648,13 @@ void CodeGen::genFuncletProlog(BasicBlock* block)
         emit->emitIns_R_R_I(INS_std, EA_PTRSIZE, REG_SPBASE, scratchReg, 0);
         emit->emitIns_Mov(INS_mov, EA_PTRSIZE, REG_SPBASE, scratchReg, /* canSkip */ false);
     }
-    compiler->unwindAllocStack(funcletFrameSize);
+    m_compiler->unwindAllocStack(funcletFrameSize);
 
     // Save incoming r31 at caller_SP - 8, expressed relative to funclet SP.
     const int FP_save_offset = funcletFrameSize + FP_backchain_save_offset;
     assert(FP_save_offset >= 0);
     emit->emitIns_R_R_I(INS_std, EA_PTRSIZE, REG_FP, REG_SPBASE, FP_save_offset);
-    compiler->unwindSaveReg(REG_FP, FP_save_offset);
+    m_compiler->unwindSaveReg(REG_FP, FP_save_offset);
 
     // The funclet frame itself is addressed through r1.
     // For non-filter funclets, CallEHFunclet supplies r31 = parent managed FP.
@@ -7674,7 +7670,7 @@ void CodeGen::genFuncletProlog(BasicBlock* block)
         if ((maskSaveRegsInt & regMask) != RBM_NONE)
         {
             emit->emitIns_R_R_I(INS_std, EA_PTRSIZE, reg, REG_SPBASE, offset);
-            compiler->unwindSaveReg(reg, offset);
+            m_compiler->unwindSaveReg(reg, offset);
             offset += REGSIZE_BYTES;
         }
     }
@@ -7687,20 +7683,20 @@ void CodeGen::genFuncletProlog(BasicBlock* block)
         if ((maskSaveRegsFloat & regMask) != RBM_NONE)
         {
             emit->emitIns_R_R_I(INS_stfd, EA_8BYTE, reg, REG_SPBASE, offset);
-            compiler->unwindSaveReg(reg, offset);
+            m_compiler->unwindSaveReg(reg, offset);
             offset += REGSIZE_BYTES;
         }
     }
 
 
     // This is the end of the OS-reported prolog for unwinding purposes.
-    compiler->unwindEndProlog();
+    m_compiler->unwindEndProlog();
 
     // --- Set up PSPSym (not part of OS prolog; not reversed in epilog) ---
     // If there is no PSPSym (NativeAOT ABI) we are done.
-    if (compiler->lvaPSPSym != BAD_VAR_NUM)
+    if (m_compiler->lvaPSPSym != BAD_VAR_NUM)
     {
-        if (isFilter && compiler->compLocallocUsed)
+        if (isFilter && m_compiler->compLocallocUsed)
         {
             // localloc relocates the main frame down.  The unwinder describes the localloc prolog through
             // the ELFv2 backchain, so r4 (the VM's CallerSP of the main frame) is the REAL original caller
@@ -7745,7 +7741,7 @@ void CodeGen::genFuncletProlog(BasicBlock* block)
             //
             // r31 itself must remain unchanged because funclet body accesses to
             // parent-frame locals are FP-relative.
-            if (compiler->compLocallocUsed)
+            if (m_compiler->compLocallocUsed)
             {
                 // After localloc "FP - fiFunction_CallerSP_to_FP_delta" is no longer the caller SP.
                 // The live frame's backchain at 0(FP) always holds the real caller SP (the same value
@@ -7783,9 +7779,7 @@ void CodeGen::genFuncletEpilog()
     }
 #endif
 
-    ScopedSetVariable<bool> _setGeneratingEpilog(&compiler->compGeneratingEpilog, true);
-
-    compiler->unwindBegEpilog();
+    m_compiler->unwindBegEpilog();
 
     // These are the same ABI-fixed offsets used by the main prolog/epilog.
     constexpr int FP_backchain_save_offset = -8;   // relative to caller-SP
@@ -7819,7 +7813,7 @@ void CodeGen::genFuncletEpilog()
         {
             offset -= REGSIZE_BYTES;
             emit->emitIns_R_R_I(INS_lfd, EA_8BYTE, reg, REG_SPBASE, offset);
-            compiler->unwindSaveReg(reg, offset);
+            m_compiler->unwindSaveReg(reg, offset);
         }
     }
 
@@ -7832,7 +7826,7 @@ void CodeGen::genFuncletEpilog()
         {
             offset -= REGSIZE_BYTES;
             emit->emitIns_R_R_I(INS_ld, EA_PTRSIZE, reg, REG_SPBASE, offset);
-            compiler->unwindSaveReg(reg, offset);
+            m_compiler->unwindSaveReg(reg, offset);
         }
     }
 
@@ -7852,25 +7846,25 @@ void CodeGen::genFuncletEpilog()
         emit->emitIns_R_R_I(INS_ld, EA_PTRSIZE, REG_SPBASE, REG_SPBASE, 0);
     }
     // Restore caller SP in the virtual unwind context.
-    compiler->unwindAllocStack(funcletFrameSize);
+    m_compiler->unwindAllocStack(funcletFrameSize);
 
     // SP is now caller-SP in both cases; FP was saved at caller_SP-8.
     emit->emitIns_R_R_I(INS_ld, EA_PTRSIZE, REG_FP, REG_SPBASE, FP_backchain_save_offset);
-    compiler->unwindRestoreFPFromCallerSPMinusEight();
+    m_compiler->unwindRestoreFPFromCallerSPMinusEight();
 
     // --- Restore LR and R2 from the caller's linkage area ---
     emit->emitIns_R_R_I(INS_ld, EA_PTRSIZE, REG_R0, REG_SPBASE, LR_save_offset);
-    compiler->unwindSaveReg(REG_R0, LR_save_offset);
+    m_compiler->unwindSaveReg(REG_R0, LR_save_offset);
 
     emit->emitIns_R_R_I(INS_ld, EA_PTRSIZE, REG_R2, REG_SPBASE, R2_save_offset);
-    compiler->unwindSaveReg(REG_R2, R2_save_offset);
+    m_compiler->unwindSaveReg(REG_R2, R2_save_offset);
 
     emit->emitIns_R(INS_mtlr, EA_PTRSIZE, REG_R0);
-    compiler->unwindNop();
+    m_compiler->unwindNop();
     emit->emitIns(INS_blr);
-    compiler->unwindReturn(REG_R0);
+    m_compiler->unwindReturn(REG_R0);
 
-    compiler->unwindEndEpilog();
+    m_compiler->unwindEndEpilog();
 }
 
 //------------------------------------------------------------------------
@@ -7967,14 +7961,14 @@ void CodeGen::genFloatToIntCast(GenTree* treeNode)
 
 void CodeGen::genCaptureFuncletPrologEpilogInfo()
 {
-    if (!compiler->ehAnyFunclets())
+    if (!m_compiler->ehAnyFunclets())
     {
         return;
     }
 
     assert(isFramePointerUsed());
     // The frame size and offsets must be finalized.
-    assert(compiler->lvaDoneFrameLayout == Compiler::FINAL_FRAME_LAYOUT);
+    assert(m_compiler->lvaDoneFrameLayout == Compiler::FINAL_FRAME_LAYOUT);
 
     regMaskTP rsMaskSaveRegs = regSet.rsMaskCalleeSaved;
     // Note: on PPC64LE, FP (r31) is saved at the fixed ABI back-chain slot
@@ -8006,9 +8000,9 @@ void CodeGen::genCaptureFuncletPrologEpilogInfo()
 
     // OSR: pad so PSPSym sits at the same caller-relative offset as in Tier0.
     int osrPad = 0;
-    if (compiler->opts.IsOSR())
+    if (m_compiler->opts.IsOSR())
     {
-        osrPad -= compiler->info.compPatchpointInfo->TotalFrameSize();
+        osrPad -= m_compiler->info.compPatchpointInfo->TotalFrameSize();
         assert((osrPad % STACK_ALIGN) == 0);
     }
 
@@ -8037,11 +8031,11 @@ void CodeGen::genCaptureFuncletPrologEpilogInfo()
     // size it to ensure fiSP_to_PSP_slot_delta >= funcletFrameSize - funcletFrameSize
     // is positive after alignment.
 
-    if (compiler->lvaPSPSym != BAD_VAR_NUM)
+    if (m_compiler->lvaPSPSym != BAD_VAR_NUM)
     {
         // Authoritative caller-SP-relative offset of the PSP slot, set by
         // lvaAssignVirtualFrameOffsetsToLocals / lvaFixVirtualFrameOffsets.
-        const int callerSP_to_PSP = compiler->lvaGetCallerSPRelativeOffset(compiler->lvaPSPSym);
+        const int callerSP_to_PSP = m_compiler->lvaGetCallerSPRelativeOffset(m_compiler->lvaPSPSym);
         assert(callerSP_to_PSP <= 0);
 
         // The PSP slot lives at funclet-SP + (funcletFrameSize + callerSP_to_PSP).  That offset must
@@ -8078,7 +8072,7 @@ void CodeGen::genCaptureFuncletPrologEpilogInfo()
         printf("                         Save regs: ");
         dspRegMask(genFuncletInfo.fiSaveRegs);
         printf("\n");
-        if (compiler->opts.IsOSR())
+        if (m_compiler->opts.IsOSR())
         {
             printf("                           OSR Pad: %d\n", osrPad);
         }
@@ -8095,10 +8089,10 @@ void CodeGen::genCaptureFuncletPrologEpilogInfo()
     assert(genFuncletInfo.fiSpDelta < 0);
     assert(((-genFuncletInfo.fiSpDelta) % STACK_ALIGN) == 0);
 
-    if (compiler->lvaPSPSym != BAD_VAR_NUM)
+    if (m_compiler->lvaPSPSym != BAD_VAR_NUM)
     {
         assert(genFuncletInfo.fiCallerSP_to_PSP_slot_delta ==
-               compiler->lvaGetCallerSPRelativeOffset(compiler->lvaPSPSym)); // same offset used in main function and funclet!
+               m_compiler->lvaGetCallerSPRelativeOffset(m_compiler->lvaPSPSym)); // same offset used in main function and funclet!
     }
 #endif // DEBUG
 }
@@ -8106,9 +8100,9 @@ void CodeGen::genCaptureFuncletPrologEpilogInfo()
 void CodeGen::genSetPSPSym(regNumber initReg, bool* pInitRegZeroed)
 {    
     //_ASSERTE("!NYI");
-    assert(compiler->compGeneratingProlog);
+    assert(GetEmitter()->emitGeneratingPrologOrFuncletProlog());
 
-    if (compiler->lvaPSPSym == BAD_VAR_NUM)
+    if (m_compiler->lvaPSPSym == BAD_VAR_NUM)
     {
         return;  // No PSPSym needed for this function
     }
@@ -8118,9 +8112,9 @@ void CodeGen::genSetPSPSym(regNumber initReg, bool* pInitRegZeroed)
     // Calculate the offset from current SP to caller's SP
     int SPtoCallerSPdelta = -genCallerSPtoInitialSPdelta();
 
-    if (compiler->opts.IsOSR())
+    if (m_compiler->opts.IsOSR())
     {
-        SPtoCallerSPdelta += compiler->info.compPatchpointInfo->TotalFrameSize();
+        SPtoCallerSPdelta += m_compiler->info.compPatchpointInfo->TotalFrameSize();
     }
 
     // Use initReg as scratch register
@@ -8130,7 +8124,7 @@ void CodeGen::genSetPSPSym(regNumber initReg, bool* pInitRegZeroed)
     genInstrWithConstant(INS_addi, EA_PTRSIZE, regTmp, REG_SPBASE, SPtoCallerSPdelta, regTmp, false);
 
     // Store it to PSPSym local variable: std regTmp, [FP + PSPSym_offset]
-    GetEmitter()->emitIns_S_R(INS_std, EA_PTRSIZE, regTmp, compiler->lvaPSPSym, 0);
+    GetEmitter()->emitIns_S_R(INS_std, EA_PTRSIZE, regTmp, m_compiler->lvaPSPSym, 0);
 
 }
 
@@ -8632,9 +8626,9 @@ BasicBlock* CodeGen::genCallFinally(BasicBlock* block)
     //      b           finally-return             // Only for non-retless finally calls
     // The 'b' can be a NOP if we're going to the next block.
 
-    if (compiler->lvaPSPSym != BAD_VAR_NUM)
+    if (m_compiler->lvaPSPSym != BAD_VAR_NUM)
     {
-        GetEmitter()->emitIns_R_S(INS_ld, EA_PTRSIZE, REG_R3, compiler->lvaPSPSym, 0);
+        GetEmitter()->emitIns_R_S(INS_ld, EA_PTRSIZE, REG_R3, m_compiler->lvaPSPSym, 0);
     }
     else
     {
@@ -8677,7 +8671,7 @@ BasicBlock* CodeGen::genCallFinally(BasicBlock* block)
 
         // Now go to where the finally funclet needs to return to.
         BasicBlock* const finallyContinuation = nextBlock->GetFinallyContinuation();
-        if (nextBlock->NextIs(finallyContinuation) && !compiler->fgInDifferentRegions(nextBlock, finallyContinuation))
+        if (nextBlock->NextIs(finallyContinuation) && !m_compiler->fgInDifferentRegions(nextBlock, finallyContinuation))
         {
             // Fall-through.
             // TODO-PPC64-CQ: Can we get rid of this instruction, and just have the call return directly

@@ -70,13 +70,13 @@ bool Lowering::IsContainableImmed(GenTree* parentNode, GenTree* childNode) const
     }
 
     // Check if the immediate needs relocation - if so, it cannot be contained
-    if (childNode->AsIntCon()->ImmedValNeedsReloc(compiler))
+    if (childNode->AsIntCon()->ImmedValNeedsReloc(m_compiler))
     {
         return false;
     }
 
     // Get the immediate value
-    target_ssize_t immVal = (target_ssize_t)childNode->AsIntCon()->gtIconVal;
+    target_ssize_t immVal = (target_ssize_t)childNode->AsIntCon()->IconValue();
 
     // Helper lambda to check if value fits in signed 16-bit immediate (D-form)
     auto isValidSimm16 = [](target_ssize_t val) -> bool {
@@ -455,7 +455,7 @@ void Lowering::LowerPutArgStkOrSplit(GenTreePutArgStk* putArgNode)
         {
             // TODO-1stClassStructs: support struct enregistration here by retyping "src" to its register type for
             // the non-split case.
-            compiler->lvaSetVarDoNotEnregister(src->AsLclVar()->GetLclNum() DEBUGARG(DoNotEnregisterReason::IsStructArg));
+            m_compiler->lvaSetVarDoNotEnregister(src->AsLclVar()->GetLclNum() DEBUGARG(DoNotEnregisterReason::IsStructArg));
         }
         // Note: For PUTARG_SPLIT with FIELD_LIST, the FIELD_LIST itself is contained,
         // but the individual field nodes are NOT contained - they need to be allocated
