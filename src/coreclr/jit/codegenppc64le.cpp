@@ -4880,82 +4880,47 @@ void CodeGen::genCall(GenTreeCall* call)
 void CodeGen::genCallInstruction(GenTreeCall* call)
 {
     // Determine return value size(s).
-    const ReturnTypeDesc* pRetTypeDesc  = call->GetReturnTypeDesc();
-    emitAttr              retSize       = EA_PTRSIZE;
-    emitAttr              secondRetSize = EA_UNKNOWN;
+    const ReturnTypeDesc* pRetTypeDesc = call->GetReturnTypeDesc();
+    EmitCallParams        params;
 
     // unused values are of no interest to GC.
     if (!call->IsUnusedValue())
     {
         if (call->HasMultiRegRetVal())
         {
-            retSize       = emitTypeSize(pRetTypeDesc->GetReturnRegType(0));
-            secondRetSize = emitTypeSize(pRetTypeDesc->GetReturnRegType(1));
+            params.retSize       = emitTypeSize(pRetTypeDesc->GetReturnRegType(0));
+            params.secondRetSize = emitTypeSize(pRetTypeDesc->GetReturnRegType(1));
         }
         else
         {
-            assert(call->gtType != TYP_STRUCT);
+            assert(!call->TypeIs(TYP_STRUCT));
 
-            if (call->gtType == TYP_REF)
+            if (call->TypeIs(TYP_REF))
             {
-                retSize = EA_GCREF;
+                params.retSize = EA_GCREF;
             }
-            else if (call->gtType == TYP_BYREF)
+            else if (call->TypeIs(TYP_BYREF))
             {
-                retSize = EA_BYREF;
+                params.retSize = EA_BYREF;
             }
         }
     }
 
-    DebugInfo di;
-    // We need to propagate the debug information to the call instruction, so we can emit
-    // an IL to native mapping record for the call, to support managed return value debugging.
-    // We don't want tail call helper calls that were converted from normal calls to get a record,
-    // so we skip this hash table lookup logic in that case.
-    if (m_compiler->opts.compDbgInfo && m_compiler->genCallSite2DebugInfoMap != nullptr && !call->IsTailCall())
-    {
-        (void)m_compiler->genCallSite2DebugInfoMap->Lookup(call, &di);
-    }
+    params.isJump          = call->IsFastTailCall();
+    params.hasAsyncRet     = call->IsAsync();
+    params.returnValueCall = call;
 
-    CORINFO_SIG_INFO* sigInfo = nullptr;
 #ifdef DEBUG
     // Pass the call signature information down into the emitter so the emitter can associate
     // native call sites with the signatures they were generated from.
     if (!call->IsHelperCall())
     {
-        sigInfo = call->callSig;
+        params.sigInfo = call->callSig;
     }
-
-    if (call->IsFastTailCall())
-    {
-        regMaskTP trashedByEpilog = RBM_CALLEE_SAVED;
-
-        // The epilog may use and trash REG_GSCOOKIE_TMP_0/1. Make sure we have no
-        // non-standard args that may be trash if this is a tailcall.
-        if (m_compiler->getNeedsGSSecurityCookie())
-        {
-            trashedByEpilog |= genRegMask(REG_GSCOOKIE_TMP_0);
-            trashedByEpilog |= genRegMask(REG_GSCOOKIE_TMP_1);
-        }
-
-        for (CallArg& arg : call->gtArgs.Args())
-        {
-            for (unsigned i = 0; i < arg.AbiInfo.NumSegments; i++)
-            {
-                const ABIPassingSegment& seg = arg.AbiInfo.Segment(i);
-                if (seg.IsPassedInRegister() && ((trashedByEpilog & seg.GetRegisterMask()) != 0))
-                {
-                    JITDUMP("Tail call node:\n");
-                    DISPTREE(call);
-                    JITDUMP("Register used: %s\n", getRegName(seg.GetRegister()));
-                    assert(!"Argument to tailcall may be trashed by epilog");
-                }
-            }
-        }
-    }
+    genCheckTailCallEpilogRegisters(call);
 #endif // DEBUG
-    CORINFO_METHOD_HANDLE methHnd;
-    GenTree*              target = getCallTarget(call, &methHnd);
+
+    GenTree* target = getCallTarget(call, &params.methHnd);
 
     if (target != nullptr)
     {
@@ -4986,17 +4951,9 @@ void CodeGen::genCallInstruction(GenTreeCall* call)
         // Move R12 to CTR for indirect call
         GetEmitter()->emitIns_R(INS_mtctr, EA_PTRSIZE, REG_R12);
 
-        // clang-format off
-        genEmitCall(emitter::EC_INDIR_R,
-                    methHnd,
-                    INDEBUG_LDISASM_COMMA(sigInfo)
-                    nullptr, // addr
-                    retSize
-                    MULTIREG_HAS_SECOND_GC_RET_ONLY_ARG(secondRetSize),
-                    di,
-                    REG_R12,  // Always use R12 for indirect calls
-                    call->IsFastTailCall());
-        // clang-format on
+        params.callType = EC_INDIR_R;
+        params.ireg     = REG_R12; // Always use R12 for indirect calls
+        genEmitCallWithCurrentGC(params);
 
         // ELFv2 ABI: restore TOC pointer (r2) from our saved slot after any non-tail
         // inter-module call that may have clobbered r2.
@@ -5057,17 +5014,9 @@ void CodeGen::genCallInstruction(GenTreeCall* call)
             // Move R12 to CTR for indirect call
             GetEmitter()->emitIns_R(INS_mtctr, EA_PTRSIZE, REG_R12);
 
-            // clang-format off
-            genEmitCall(emitter::EC_INDIR_R,
-                        methHnd,
-                        INDEBUG_LDISASM_COMMA(sigInfo)
-                        nullptr, // addr
-                        retSize
-                        MULTIREG_HAS_SECOND_GC_RET_ONLY_ARG(secondRetSize),
-                        di,
-                        REG_R12,  // Always use R12 for indirect calls
-                        call->IsFastTailCall());
-            // clang-format on
+            params.callType = EC_INDIR_R;
+            params.ireg     = REG_R12; // Always use R12 for indirect calls
+            genEmitCallWithCurrentGC(params);
 
             // ELFv2 ABI: restore TOC pointer (r2) from our saved slot after any non-tail
             // inter-module call that may have clobbered r2.
@@ -5081,57 +5030,16 @@ void CodeGen::genCallInstruction(GenTreeCall* call)
             // Generate a direct call to a non-virtual user defined or helper method
             assert(call->IsHelperCall() || (call->gtCallType == CT_USER_FUNC));
 
-            void* addr = nullptr;
-#ifdef FEATURE_READYTORUN
-            if (call->gtEntryPoint.addr != NULL)
-            {
-                assert(call->gtEntryPoint.accessType == IAT_VALUE);
-                addr = call->gtEntryPoint.addr;
-            }
-            else
-#endif // FEATURE_READYTORUN
-                if (call->IsHelperCall())
-                {
-                    CorInfoHelpFunc helperNum = m_compiler->eeGetHelperNum(methHnd);
-                    noway_assert(helperNum != CORINFO_HELP_UNDEF);
-
-                    void* pAddr = nullptr;
-                    addr        = m_compiler->compGetHelperFtn(helperNum, (void**)&pAddr);
-                    assert(pAddr == nullptr);
-                }
-                else
-                {
-                    // Direct call to a non-virtual user function.
-                    addr = call->gtDirectCallAddress;
-                }
-
-            assert(addr != nullptr);
+            // Lowering has already resolved helper, R2R and user function targets
+            // into gtDirectCallAddress (IsCallTargetInRange is always true).
+            assert(call->gtDirectCallAddress != nullptr);
 
             // PowerPC64 bl has a 24-bit signed offset (±32MB range). Because the final
             // code layout is not known at instruction-selection time, we cannot reliably
             // determine whether a direct bl is reachable. Always emit the full 64-bit
             // address materialisation into r12 followed by an indirect call through CTR.
             // This is correct for all call distances.
-            uint64_t targetAddr = (uint64_t)addr;
-
-            // Special handling for CORINFO_HELP_PINVOKE_CALLI:
-            //
-            // REG_PINVOKE_TARGET_PARAM == REG_R12. genCallPlaceRegArgs has already placed
-            // the unmanaged function pointer into r12. The 5-instruction sequence below
-            // will overwrite r12 with GenericPInvokeCalliHelper's address. To preserve the
-            // unmanaged target across that clobber, move it to r0 first.
-            //
-            // r0 is the PPC64LE scratch register. It cannot be used as a memory base in
-            // D-form loads/stores (ld rD, 0(r0) treats r0 as literal 0), but it is fully
-            // valid as an ALU source operand (mr, sldi, ori, ...), which is all
-            // GenericPInvokeCalliHelper needs. The stub's effective calling convention is:
-            //   r0  = unmanaged target   (raw pointer)
-            //   r11 = VASigCookie*       (REG_PINVOKE_COOKIE_PARAM)
-            if (call->IsHelperCall() && (m_compiler->eeGetHelperNum(methHnd) == CORINFO_HELP_PINVOKE_CALLI))
-            {
-                // mr r0, r12  — save unmanaged target before r12 is clobbered
-                GetEmitter()->emitIns_Mov(INS_mov, EA_PTRSIZE, REG_R0, REG_R12, /* canSkip */ false);
-            }
+            uint64_t targetAddr = (uint64_t)call->gtDirectCallAddress;
 
             // lis r12, target@highest  (bits 63:48)
             GetEmitter()->emitIns_R_I(INS_lis,  EA_8BYTE, REG_R12, (targetAddr >> 48) & 0xFFFF);
@@ -5147,17 +5055,9 @@ void CodeGen::genCallInstruction(GenTreeCall* call)
             GetEmitter()->emitIns_R(INS_mtctr, EA_8BYTE, REG_R12);
 
             // Indirect call through CTR
-            // clang-format off
-            genEmitCall(emitter::EC_INDIR_R,
-                        methHnd,
-                        INDEBUG_LDISASM_COMMA(sigInfo)
-                        nullptr,  // addr is nullptr for indirect calls
-                        retSize
-                        MULTIREG_HAS_SECOND_GC_RET_ONLY_ARG(secondRetSize),
-                        di,
-                        REG_R12,  // ireg - call through CTR
-                        call->IsFastTailCall());
-            // clang-format on
+            params.callType = EC_INDIR_R;
+            params.ireg     = REG_R12; // call through CTR
+            genEmitCallWithCurrentGC(params);
 
             // ELFv2 ABI: restore TOC pointer (r2) from our saved slot after any non-tail
             // inter-module call that may have clobbered r2.
@@ -6763,10 +6663,7 @@ void CodeGen::genProfilingEnterCallback(regNumber initReg, bool* pInitRegZeroed)
 //
 void CodeGen::genEmitHelperCall(unsigned helper, int argSize, emitAttr retSize, regNumber callTargetReg /*= REG_NA */)
 {
-    void* addr  = nullptr;
-    void* pAddr = nullptr;
-
-    addr = m_compiler->compGetHelperFtn((CorInfoHelpFunc)helper, &pAddr);
+    CORINFO_CONST_LOOKUP helperFunction = m_compiler->compGetHelperFtn((CorInfoHelpFunc)helper);
 
     // PowerPC64 bl has a 24-bit signed offset (±32MB range). To avoid range issues,
     // always materialize the full 64-bit address and use indirect call through CTR.
@@ -6784,22 +6681,23 @@ void CodeGen::genEmitHelperCall(unsigned helper, int argSize, emitAttr retSize, 
     // assert that all registers in callTargetMask are in the callKillSet
     noway_assert((callTargetMask & callKillSet) == callTargetMask);
 
-    if (addr == nullptr)
+    if (helperFunction.accessType == IAT_VALUE)
     {
-        // This is an indirect call to a runtime helper.
-        // Load the helper function address from the indirection table.
-        
-        // Load the 64-bit address of the helper table entry
-        instGen_Set_Reg_To_Imm(EA_PTRSIZE, tempReg, (ssize_t)pAddr);
-        
-        // Load the actual function pointer from the helper table
-        // ld tempReg, 0(tempReg)
-        GetEmitter()->emitIns_R_R_I(INS_ld, EA_PTRSIZE, tempReg, tempReg, 0);
+        // Direct call to helper - materialize the full 64-bit address
+        instGen_Set_Reg_To_Imm(EA_PTRSIZE, tempReg, (ssize_t)helperFunction.addr);
     }
     else
     {
-        // Direct call to helper - materialize the full 64-bit address
-        instGen_Set_Reg_To_Imm(EA_PTRSIZE, tempReg, (ssize_t)addr);
+        // This is an indirect call to a runtime helper.
+        // Load the helper function address from the indirection table.
+        assert(helperFunction.accessType == IAT_PVALUE);
+
+        // Load the 64-bit address of the helper table entry
+        instGen_Set_Reg_To_Imm(EA_PTRSIZE, tempReg, (ssize_t)helperFunction.addr);
+
+        // Load the actual function pointer from the helper table
+        // ld tempReg, 0(tempReg)
+        GetEmitter()->emitIns_R_R_I(INS_ld, EA_PTRSIZE, tempReg, tempReg, 0);
     }
     
     // Move target address to R12 if it's not already there
@@ -6814,13 +6712,13 @@ void CodeGen::genEmitHelperCall(unsigned helper, int argSize, emitAttr retSize, 
     regSet.verifyRegUsed(REG_R12);
 
     // Emit the actual call instruction (indirect through CTR)
-    GetEmitter()->emitIns_Call(emitter::EC_INDIR_R, m_compiler->eeFindHelper(helper), INDEBUG_LDISASM_COMMA(nullptr) nullptr, argSize,
-                               retSize, EA_UNKNOWN, gcInfo.gcVarPtrSetCur, gcInfo.gcRegGCrefSetCur,
-                               gcInfo.gcRegByrefSetCur, DebugInfo(), /* IL offset */
-                               REG_R12,                              /* ireg - always use R12 */
-                               REG_NA, 0, 0,                         /* xreg, xmul, disp */
-                               false                                 /* isJump */
-    );
+    EmitCallParams params;
+    params.callType = EC_INDIR_R;
+    params.methHnd  = m_compiler->eeFindHelper(helper);
+    params.argSize  = argSize;
+    params.retSize  = retSize;
+    params.ireg     = REG_R12; // always use R12
+    genEmitCallWithCurrentGC(params);
 
     // ELFv2 ABI: restore TOC pointer (r2) from our saved slot after the helper call.
     // Helper functions live in the runtime and may use a different TOC from the JIT'd code.

@@ -963,21 +963,6 @@ void emitter::emitIns_Call(const EmitCallParams& params)
     }
 #endif
 
-    // Debug info for the call site (used to emit an IL to native mapping record for the call).
-    // We don't want tail call helper calls that were converted from normal calls to get a record.
-    DebugInfo di;
-    if (m_compiler->opts.compDbgInfo && (params.returnValueCall != nullptr) &&
-        (m_compiler->genCallSite2DebugInfoMap != nullptr) && !params.returnValueCall->IsTailCall())
-    {
-        (void)m_compiler->genCallSite2DebugInfoMap->Lookup(params.returnValueCall, &di);
-    }
-
-    /* Managed RetVal: emit sequence point for the call */
-    if (m_compiler->opts.compDbgInfo && di.GetLocation().IsValid())
-    {
-        codeGen->genIPmappingAdd(IPmappingDscKind::Normal, di, false);
-    }
-
     /*
         We need to allocate the appropriate instruction descriptor based
         on whether this is a direct/indirect call, and whether we need to
