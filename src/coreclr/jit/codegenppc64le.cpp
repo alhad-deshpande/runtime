@@ -896,6 +896,10 @@ void CodeGen::genCodeForTreeNode(GenTree* treeNode)
 	    genTableBasedSwitch(treeNode);
 	    break;
 
+        case GT_START_NONGC:
+            GetEmitter()->emitDisableGC();
+            break;
+
         case GT_START_PREEMPTGC:
             // We are about to enter preemptive GC mode (native call). Kill all
             // callee-saved GC-ref/byref register liveness and define a temp label
@@ -904,21 +908,21 @@ void CodeGen::genCodeForTreeNode(GenTree* treeNode)
             genDefineTempLabel(genCreateTempLabel());
             break;
 
-        case GT_RETURNTRAP:
-            genCodeForReturnTrap(treeNode->AsOp());
+        case GT_PROF_HOOK:
+            // We should be seeing this only if profiler hook is needed
+            noway_assert(m_compiler->compIsProfilerHookNeeded());
+
+#ifdef PROFILING_SUPPORTED
+            // Right now this node is used only for tail calls. In future if
+            // we intend to use it for Enter or Leave hooks, add a data member
+            // to this node indicating the kind of profiler hook. For example,
+            // helper number can be used.
+            genProfilingLeaveCallback(CORINFO_HELP_PROF_FCN_TAILCALL);
+#endif // PROFILING_SUPPORTED
             break;
 
-        case GT_PINVOKE_PROLOG:
-            // Verify that no live GC refs exist in non-argument registers at the
-            // PInvoke call boundary. Argument registers holding managed refs are
-            // the only permitted survivors at this point.
-            noway_assert(((gcInfo.gcRegGCrefSetCur | gcInfo.gcRegByrefSetCur) &
-                          ~fullIntArgRegMask(m_compiler->info.compCallConv)) == 0);
-#ifdef PSEUDORANDOM_NOP_INSERTION
-            // The runtime requires predictable codegen at PInvoke boundaries for
-            // safe-point patching.
-            GetEmitter()->emitDisableRandomNops();
-#endif // PSEUDORANDOM_NOP_INSERTION
+        case GT_RETURNTRAP:
+            genCodeForReturnTrap(treeNode->AsOp());
             break;
 
         case GT_LABEL:
@@ -4797,6 +4801,10 @@ void CodeGen::genCall(GenTreeCall* call)
     if (m_compiler->killGCRefs(call))
     {
         genDefineTempLabel(genCreateTempLabel());
+
+        // The runtime can't find callee-saved registers through an InlinedCallFrame,
+        // so LSRA must have spilled any GC values held in them.
+        assert(((gcInfo.gcRegGCrefSetCur | gcInfo.gcRegByrefSetCur) & RBM_INT_CALLEE_SAVED) == RBM_NONE);
     }
 
     genCallInstruction(call);

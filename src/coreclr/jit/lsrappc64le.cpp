@@ -996,15 +996,14 @@ int LinearScan::BuildNode(GenTree* tree)
             break;
 
 	case GT_LCL_ADDR:
-        case GT_PHYSREG:
-        case GT_IL_OFFSET:
-        case GT_LABEL:
-        case GT_PINVOKE_PROLOG:
-        case GT_JCC:
-        case GT_SETCC:
-        case GT_MEMORYBARRIER:
-            srcCount = BuildSimple(tree);
-            break;
+	       case GT_PHYSREG:
+	       case GT_IL_OFFSET:
+	       case GT_LABEL:
+	       case GT_JCC:
+	       case GT_SETCC:
+	       case GT_MEMORYBARRIER:
+	           srcCount = BuildSimple(tree);
+	           break;
 
 	case GT_CALL:
             srcCount = BuildCall(tree->AsCall());

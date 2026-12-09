@@ -222,25 +222,6 @@
   // Note that r3 and r4 are still valid byref pointers after this helper call, despite their value being changed.
   #define RBM_CALLEE_GCTRASH_WRITEBARRIER_BYREF RBM_CALLEE_TRASH_NOGC
 
-  // GenericPInvokeCalliHelper VASigCookie Parameter
-  #define REG_PINVOKE_COOKIE_PARAM          REG_R11
-  #define RBM_PINVOKE_COOKIE_PARAM          RBM_R11
-
-  // GenericPInvokeCalliHelper unmanaged target Parameter
-  //
-  // We use REG_R12 (the designated call-target scratch), matching ARM64 which also uses
-  // REG_R12 for REG_PINVOKE_TARGET_PARAM.  On PPC64LE every direct helper call loads the
-  // helper address into r12 via a 5-instruction sequence before "mtctr r12; bctrl", which
-  // would overwrite r12 before GenericPInvokeCalliHelper can see it.  To avoid this,
-  // genCallInstruction emits "mr r0, r12" for CORINFO_HELP_PINVOKE_CALLI specifically,
-  // saving the unmanaged target to r0 before the r12 load.  GenericPInvokeCalliHelper
-  // therefore reads the unmanaged target from r0 (not r12).
-  //
-  // r12 is the right architectural choice: it is not an argument register (r3-r10) so a
-  // PInvoke CALLI to a function with all 8 integer arguments never conflicts.
-  #define REG_PINVOKE_TARGET_PARAM          REG_R12
-  #define RBM_PINVOKE_TARGET_PARAM          RBM_R12
-
   // IL stub's secret MethodDesc parameter (JitFlags::JIT_FLAG_PUBLISH_SECRET_PARAM)
   #define REG_SECRET_STUB_PARAM     REG_R11
   #define RBM_SECRET_STUB_PARAM     RBM_R11

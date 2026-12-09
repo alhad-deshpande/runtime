@@ -34,18 +34,6 @@ ASMCONSTANTS_C_ASSERT(SIZEOF__##classname == sizeof(classname));
 #define METHODDESC_REGNUM                     11
 #define METHODDESC_REGISTER                 %r11
 
-// The unmanaged target is passed to GenericPInvokeCalliHelper in r0.
-// genCallInstruction emits "mr r0, r12" before loading the helper address into
-// r12, preserving the target (which genCallPlaceRegArgs placed in r12) across
-// the 5-instruction helper-address materialisation sequence.
-// r0 is the PPC64LE scratch register; it is valid for ALU ops but must not be
-// used as a base register in D-form memory instructions.
-#define PINVOKE_CALLI_TARGET_REGNUM          0
-#define PINVOKE_CALLI_TARGET_REGISTER       %r0
-
-#define PINVOKE_CALLI_SIGTOKEN_REGNUM        11
-#define PINVOKE_CALLI_SIGTOKEN_REGISTER     %r11
-
 #define SIZEOF_GSCookie                             0x8
 ASMCONSTANTS_C_ASSERT(SIZEOF_GSCookie == sizeof(GSCookie));
 
@@ -108,9 +96,9 @@ ASMCONSTANTS_C_ASSERT(OFFSETOF__LazyMachState__m_CaptureNip
 ASMCONSTANTS_C_ASSERT(OFFSETOF__LazyMachState__m_CaptureSp
                     == offsetof(LazyMachState, m_CaptureSp));
 
-#define               OFFSETOF__VASigCookie__pNDirectILStub     0x8
-ASMCONSTANTS_C_ASSERT(OFFSETOF__VASigCookie__pNDirectILStub
-                    == offsetof(VASigCookie, pNDirectILStub));
+#define               OFFSETOF__VASigCookie__pPInvokeILStub     0x8
+ASMCONSTANTS_C_ASSERT(OFFSETOF__VASigCookie__pPInvokeILStub
+                    == offsetof(VASigCookie, pPInvokeILStub));
 
 #if 0
 
