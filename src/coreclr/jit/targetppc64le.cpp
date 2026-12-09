@@ -235,7 +235,8 @@ ABIPassingInformation Ppc64leClassifier::Classify(Compiler*    comp,
                 unsigned regsAvailable = m_floatRegs.Count();
                 unsigned stackFields = numFields - regsAvailable;
                 
-                ABIPassingInformation info = ABIPassingInformation(comp, numFields);
+                // regsAvailable segments for registers + 1 segment for the stack portion
+                ABIPassingInformation info = ABIPassingInformation(comp, regsAvailable + 1);
                 unsigned offset = 0;
                 
                 // Fill available float registers
@@ -258,42 +259,31 @@ ABIPassingInformation Ppc64leClassifier::Classify(Compiler*    comp,
                 m_numTotalSlots += regsAvailable;
                 unsigned stackOffset = 32 + (m_numTotalSlots * 8);
                 
-                // Put remainder on stack - tightly packed by field size
-                for (unsigned i = regsAvailable; i < numFields; i++)
-                {
-                    info.Segment(i) = ABIPassingSegment::OnStack(stackOffset, offset, fieldSize);
-                    offset += fieldSize;
-                    stackOffset += fieldSize; // Advance by field size for tight packing
-                }
+                // Single stack segment covering the entire stack-spilled remainder
+                unsigned stackSize = stackFields * fieldSize;
+                info.Segment(regsAvailable) = ABIPassingSegment::OnStack(stackOffset, offset, stackSize);
                 
                 m_argNum++;
                 // For stack portion of split HFA, track actual bytes consumed
-                unsigned stackBytesConsumed = stackFields * fieldSize;
-                m_numTotalSlots += (stackBytesConsumed + 7) / 8; // Round up to 8-byte slots
-                m_stackArgSize = stackOffset;
+                m_numTotalSlots += (stackSize + 7) / 8; // Round up to 8-byte slots
+                m_stackArgSize = stackOffset + stackSize;
                 m_floatRegs.Clear();
                 return info;
             }
             else
             {
-                // Pass HFA entirely on stack - tightly packed by field size
-                ABIPassingInformation info = ABIPassingInformation(comp, numFields);
-                unsigned offset = 0;
+                // Pass HFA entirely on stack — emit a single segment covering the entire struct
                 unsigned stackOffset = 32 + (m_numTotalSlots * 8);
+                unsigned bytesConsumed = numFields * fieldSize;
                 
-                for (unsigned i = 0; i < numFields; i++)
-                {
-                    info.Segment(i) = ABIPassingSegment::OnStack(stackOffset, offset, fieldSize);
-                    offset += fieldSize;
-                    stackOffset += fieldSize; // Advance by field size for tight packing
-                }
+                ABIPassingInformation info = ABIPassingInformation::FromSegment(
+                    comp, ABIPassingSegment::OnStack(stackOffset, 0, bytesConsumed));
                 
                 m_argNum++;
-                // For stack-only HFAs, track actual bytes consumed, not 8-byte slots
+                // For stack-only HFAs, track actual bytes consumed
                 // This ensures next argument's offset is calculated correctly
-                unsigned bytesConsumed = numFields * fieldSize;
                 m_numTotalSlots += (bytesConsumed + 7) / 8; // Round up to 8-byte slots
-                m_stackArgSize = stackOffset;
+                m_stackArgSize = stackOffset + bytesConsumed;
                 m_floatRegs.Clear();
                 m_intRegs.Clear();
                 return info;
