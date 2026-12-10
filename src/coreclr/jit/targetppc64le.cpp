@@ -127,7 +127,7 @@ ABIPassingInformation Ppc64leClassifier::Classify(Compiler*    comp,
         m_intRegs.Dequeue(); // Consume r3
         m_argNum++; // Increment argument count
         m_numTotalSlots++; // Consumes 1 slot
-        return ABIPassingInformation::FromSegment(comp, ABIPassingSegment::InRegister(REG_ARG_RET_BUFF, 0, TARGET_POINTER_SIZE));
+        return ABIPassingInformation::FromSegmentByValue(comp, ABIPassingSegment::InRegister(REG_ARG_RET_BUFF, 0, TARGET_POINTER_SIZE));
     }
 
     // Handle floating-point and double arguments
@@ -157,13 +157,13 @@ ABIPassingInformation Ppc64leClassifier::Classify(Compiler*    comp,
             
             m_argNum++; // Increment argument count
             m_numTotalSlots += slotsNeeded; // Float/double consumes slot(s)
-            return ABIPassingInformation::FromSegment(comp, ABIPassingSegment::InRegister(floatReg, 0, size));
+            return ABIPassingInformation::FromSegmentByValue(comp, ABIPassingSegment::InRegister(floatReg, 0, size));
         }
         else
         {
             // No float registers available, pass on stack
             unsigned size = (type == TYP_FLOAT) ? 4 : 8;
-            ABIPassingInformation info = ABIPassingInformation::FromSegment(comp,
+            ABIPassingInformation info = ABIPassingInformation::FromSegmentByValue(comp,
                 ABIPassingSegment::OnStack(currentArgOffset, 0, size));
             m_argNum++; // Increment argument count
             m_numTotalSlots++; // Consumes 1 slot
@@ -276,7 +276,7 @@ ABIPassingInformation Ppc64leClassifier::Classify(Compiler*    comp,
                 unsigned stackOffset = 32 + (m_numTotalSlots * 8);
                 unsigned bytesConsumed = numFields * fieldSize;
                 
-                ABIPassingInformation info = ABIPassingInformation::FromSegment(
+                ABIPassingInformation info = ABIPassingInformation::FromSegmentByValue(
                     comp, ABIPassingSegment::OnStack(stackOffset, 0, bytesConsumed));
                 
                 m_argNum++;
@@ -352,7 +352,7 @@ ABIPassingInformation Ppc64leClassifier::Classify(Compiler*    comp,
             // Pass entirely on stack — emit a single segment spanning the whole struct.
             // Using one segment (matching arm64/loongarch64/amd64 conventions) avoids
             // overflowing MAX_MULTIREG_COUNT when structs are larger than 13 * 8 = 104 bytes.
-            ABIPassingInformation info = ABIPassingInformation::FromSegment(
+            ABIPassingInformation info = ABIPassingInformation::FromSegmentByValue(
                 comp, ABIPassingSegment::OnStack(currentArgOffset, 0, size));
 
             m_argNum++;
@@ -372,14 +372,14 @@ ABIPassingInformation Ppc64leClassifier::Classify(Compiler*    comp,
         unsigned size = genTypeSize(type);
         m_argNum++; // Increment argument count
         m_numTotalSlots++; // Integer consumes 1 slot
-        return ABIPassingInformation::FromSegment(comp,
+        return ABIPassingInformation::FromSegmentByValue(comp,
             ABIPassingSegment::InRegister(m_intRegs.Dequeue(), 0, size));
     }
     else
     {
         // Pass on stack
         unsigned size = genTypeSize(type);
-        ABIPassingInformation info = ABIPassingInformation::FromSegment(comp,
+        ABIPassingInformation info = ABIPassingInformation::FromSegmentByValue(comp,
             ABIPassingSegment::OnStack(currentArgOffset, 0, size));
         m_argNum++; // Increment argument count
         m_numTotalSlots++; // Integer consumes 1 slot

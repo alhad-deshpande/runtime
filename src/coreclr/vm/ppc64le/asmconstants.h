@@ -13,6 +13,10 @@
 
 #include "../../inc/switches.h"
 
+#ifndef __ASSEMBLER__
+#include "gmscpu.h"
+#endif
+
 #ifndef ASMCONSTANTS_C_ASSERT
 #define ASMCONSTANTS_C_ASSERT(cond)
 #endif
@@ -54,7 +58,7 @@ ASMCONSTANTS_C_ASSERT(OFFSETOF__Thread__m_pFrame
 #define DelegateObject___methodPtr      0x18
 ASMCONSTANTS_C_ASSERT(DelegateObject___methodPtr == offsetof(DelegateObject, _methodPtr));
 
-#define DelegateObject___target         0x08
+#define DelegateObject___target         0x10
 ASMCONSTANTS_C_ASSERT(DelegateObject___target == offsetof(DelegateObject, _target));
 
 #define                  CORINFO_NullReferenceException_ASM 0
