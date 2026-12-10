@@ -1469,6 +1469,10 @@ CDAC_TYPE_FIELD(HijackArgs, T_POINTER, S8, offsetof(HijackArgs, S8))
 CDAC_TYPE_FIELD(HijackArgs, T_POINTER, A0, offsetof(HijackArgs, A0))
 CDAC_TYPE_FIELD(HijackArgs, T_POINTER, A1, offsetof(HijackArgs, A1))
 
+#elif defined(TARGET_POWERPC64)
+
+CDAC_TYPE_FIELD(HijackArgs, TYPE(CalleeSavedRegisters), CalleeSavedRegisters, offsetof(HijackArgs, Regs))
+
 #endif // Platform switch
 CDAC_TYPE_END(HijackArgs)
 #endif // FEATURE_HIJACK
@@ -1502,7 +1506,7 @@ CDAC_TYPE_END(ArgumentRegisters)
 // CalleeSavedRegisters struct is different on each platform
 CDAC_TYPE_BEGIN(CalleeSavedRegisters)
 CDAC_TYPE_SIZE(sizeof(CalleeSavedRegisters))
-#if defined(TARGET_AMD64) || defined(TARGET_X86)
+#if defined(TARGET_AMD64) || defined(TARGET_X86) || defined(TARGET_POWERPC64)
 
 #define CALLEE_SAVED_REGISTER(regname) \
     CDAC_TYPE_FIELD(CalleeSavedRegisters, T_NUINT, regname, offsetof(CalleeSavedRegisters, regname))
@@ -1723,6 +1727,8 @@ CDAC_GLOBAL_STRING(Architecture, loongarch64)
 CDAC_GLOBAL_STRING(Architecture, riscv64)
 #elif defined(TARGET_WASMARCH)
 CDAC_GLOBAL_STRING(Architecture, wasm)
+#elif defined(TARGET_POWERPC64)
+CDAC_GLOBAL_STRING(Architecture, ppc64le)
 #else
 #error TARGET_{ARCH} define is not recognized by the cDAC. Update this switch and the enum values in IRuntimeInfo.cs
 #endif

@@ -234,6 +234,8 @@ CDAC_GLOBAL_STRING(Architecture, loongarch64)
 CDAC_GLOBAL_STRING(Architecture, riscv64)
 #elif defined(TARGET_WASMARCH)
 CDAC_GLOBAL_STRING(Architecture, wasm)
+#elif defined(TARGET_POWERPC64)
+CDAC_GLOBAL_STRING(Architecture, ppc64le)
 #else
 #error TARGET_{ARCH} define is not recognized by the cDAC. Update this switch and the enum values in IRuntimeInfo.cs
 #endif

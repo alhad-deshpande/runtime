@@ -32,7 +32,7 @@
 UINT_PTR ProfileGetIPFromPlatformSpecificHandle(void *handle)
 {
     _ASSERTE(!"PPC64LE:NYI ProfileGetIPFromPlatformSpecificHandle");
-    return NULL;
+    return 0;
 }
 
 

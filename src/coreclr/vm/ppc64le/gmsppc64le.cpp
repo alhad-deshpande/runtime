@@ -43,7 +43,7 @@ void LazyMachState::unwindLazyState(LazyMachState* baseState,
 
 #endif // !DACCESS_COMPILE
 
-    LOG((LF_GCROOTS, LL_INFO100000, "STACKWALK    LazyMachState::unwindLazyState(ip:%p,sp:%p)\n", baseState->m_CaptureNip, baseState->m_CaptureSp));
+    LOG((LF_GCROOTS, LL_INFO100000, "STACKWALK    LazyMachState::unwindLazyState(ip:%p,sp:%p)\n", (void*)baseState->m_CaptureNip, (void*)baseState->m_CaptureSp));
 
     PCODE pvControlPc;
 
@@ -56,7 +56,7 @@ void LazyMachState::unwindLazyState(LazyMachState* baseState,
             DacError(E_FAIL);
         }
 #else
-        BOOL success = PAL_VirtualUnwind(&ctx, &nonVolRegPtrs);
+        BOOL success = PAL_VirtualUnwind(&ctx);
         if (!success)
         {
             _ASSERTE(!"unwindLazyState: Unwinding failed");

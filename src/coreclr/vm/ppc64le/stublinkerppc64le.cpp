@@ -179,7 +179,6 @@ static BYTE gPPC64LECall[sizeof(PPC64LECall)];
      {
          THROWS;
          GC_NOTRIGGER;
-         INJECT_FAULT(COMPlusThrowOM(););
      }
      CONTRACTL_END;
  #if 0

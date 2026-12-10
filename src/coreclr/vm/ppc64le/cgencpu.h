@@ -334,37 +334,6 @@ inline PCODE decodeBackToBackJump(PCODE pBuffer)
     return decodeJump(pBuffer);
 }
 
-struct DECLSPEC_ALIGN(8) UMEntryThunkCode
-{
-    // 8 PowerPC instructions (4 bytes each); data follows at offset 32 and 40.
-    UINT32      m_code[8];
-    TADDR       m_pTargetCode;
-    TADDR       m_pvSecretParam;
-
-    void Encode(UMEntryThunkCode *pEntryThunkCodeRX, BYTE* pTargetCode, void* pvSecretParam);
-    void Poison();
-
-    LPCBYTE GetEntryPoint() const
-    {
-        LIMITED_METHOD_CONTRACT;
-
-        return (LPCBYTE)this;
-    }
-
-    static int GetEntryPointOffset()
-    {
-        LIMITED_METHOD_CONTRACT;
-
-        return 0;
-    }
-};
-
-/*void UMEntryThunkCode::Poison()
-{
-    // TODO POWERPC64 removed this structure commit https://github.com/dotnet/runtime/commit/1f6b690378ba4adf9567746acb3d213ef0bc40bf
-    _ASSERTE("TARGET_POWERPC64: NYI");
-    // Implemented for building coreclr --> vikas
-}*/
 struct HijackArgs
 {
     union
