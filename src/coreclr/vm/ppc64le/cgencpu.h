@@ -288,7 +288,7 @@ inline TADDR GetSecondArgReg(CONTEXT *context)
     return (TADDR)(context->R4);
 }
 
-extern "C" TADDR GetCurrentSP();
+extern "C" void* GetCurrentSP();
 
 //**********************************************************************
 // Jump thunks

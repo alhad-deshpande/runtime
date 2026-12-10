@@ -2401,6 +2401,22 @@ static void BuildDebugFrame(Elf_Builder &elfBuilder, PCODE pCode, TADDR codeSize
       // DW_CFA_offset: r29 (x29) at cfa-16
       (0x02 << 6) | 0x1d, 0x04,
     };
+#elif defined(TARGET_POWERPC64)
+    const unsigned int code_alignment_factor = 4;
+    const int data_alignment_factor = -8;
+    const UINT8 return_address_register = 65; // lr
+
+    UINT8 cieCode[] = {
+      // DW_CFA_def_cfa 1(r1/sp), 0
+      0x0c, 0x01, 0x00,
+    };
+
+    UINT8 fdeCode[] = {
+      // DW_CFA_advance_loc(1)
+      0x02, 0x01,
+      // DW_CFA_def_cfa_offset 32
+      0x0e, 0x20,
+    };
 #else
 #error "Unsupported architecture"
 #endif
@@ -3599,6 +3615,8 @@ Elf64_Ehdr::Elf64_Ehdr()
     e_machine = EM_AARCH64;
 #elif defined(TARGET_LOONGARCH64)
     e_machine = EM_LOONGARCH;
+#elif defined(TARGET_POWERPC64)
+    e_machine = EM_PPC64;
 #endif
     e_flags = 0;
     e_version = 1;

@@ -49,20 +49,19 @@ void ClearRegDisplayArgumentAndScratchRegisters(REGDISPLAY * pRD)
 //    pContextPointers->R5 = NULL;
 }
 
-void TransitionFrame::UpdateRegDisplay(const PREGDISPLAY pRD, bool updateFloats)
+void TransitionFrame::UpdateRegDisplay_Impl(const PREGDISPLAY pRD, bool updateFloats)
 {
     LIMITED_METHOD_CONTRACT;
 
 #ifndef DACCESS_COMPILE
     if (updateFloats)
     {
-        UpdateFloatingPointRegisters(pRD);
-	_ASSERTE(pRD->pCurrentContext->Nip == GetReturnAddress());
+        UpdateFloatingPointRegisters(pRD, GetSP());
+        _ASSERTE(pRD->pCurrentContext->Nip == GetReturnAddress());
     }
 #endif // DACCESS_COMPILE
 
     pRD->IsCallerContextValid = FALSE;
-    pRD->IsCallerSPValid      = FALSE;        // Don't add usage of this field.  This is only temporary.
 
     pRD->pCurrentContext->Nip = GetReturnAddress();
     pRD->pCurrentContext->R1 = GetSP();
@@ -76,17 +75,8 @@ void TransitionFrame::UpdateRegDisplay(const PREGDISPLAY pRD, bool updateFloats)
     // m_calleeSavedRegisters.R31 slot (offset 336) holds the stub's own frame
     // pointer (new_SP) and must NOT be used to restore R31 in the resume context.
     //
-    //   std  r31, -8(r1)   ; before stdu  → stored in m_saveFrameAddress
-    //   stdu r1, -496(r1)
-    //   mr   r31, r1       ; stub's own FP
-    //   std  r31, 336(r1)  ; stored in m_calleeSavedRegisters.R31  ← wrong slot
-    //
     // Override the context pointer so UpdateNonvolatileRegisters restores the
     // correct value (the calling managed frame's R31) from m_saveFrameAddress.
-    //
-    // The stub prolog stores the caller's R31 at [old_SP - 8] = m_saveFrameAddress
-    // (TransitionBlock offset 488). The m_calleeSavedRegisters.R31 slot set above
-    // by UpdateRegDisplayFromCalleeSavedRegisters holds the stub's own SP (wrong).
     //
     // DAC note: GetTransitionBlock() is a target address; dereference through
     // PTR_TADDR for cross-process safety.
@@ -99,38 +89,37 @@ void TransitionFrame::UpdateRegDisplay(const PREGDISPLAY pRD, bool updateFloats)
 
     SyncRegDisplayToCurrentContext(pRD);
 
-    LOG((LF_GCROOTS, LL_INFO100000, "STACKWALK    TransitionFrame::UpdateRegDisplay(ip:%p, sp:%p)\n", pRD->ControlPC, pRD->SP));
+    LOG((LF_GCROOTS, LL_INFO100000, "STACKWALK    TransitionFrame::UpdateRegDisplay_Impl(ip:%p, sp:%p)\n", (void*)pRD->ControlPC, (void*)pRD->SP));
 }
 
-void InlinedCallFrame::UpdateRegDisplay(const PREGDISPLAY pRD, bool updateFloats)
+void InlinedCallFrame::UpdateRegDisplay_Impl(const PREGDISPLAY pRD, bool updateFloats)
 {
     CONTRACTL
     {
         NOTHROW;
-	GC_NOTRIGGER;
+        GC_NOTRIGGER;
 #ifdef PROFILING_SUPPORTED
-	PRECONDITION(CORProfilerStackSnapshotEnabled() || InlinedCallFrame::FrameHasActiveCall(this));
+        PRECONDITION(CORProfilerStackSnapshotEnabled() || InlinedCallFrame::FrameHasActiveCall(this));
 #endif
-	MODE_ANY;
-	SUPPORTS_DAC;
+        MODE_ANY;
+        SUPPORTS_DAC;
     }
     CONTRACTL_END;
 
     if (!InlinedCallFrame::FrameHasActiveCall(this))
     {
         LOG((LF_CORDB, LL_ERROR, "WARNING: InlinedCallFrame::UpdateRegDisplay called on inactive frame %p\n", this));
-	return;
+        return;
     }
 
 #ifndef DACCESS_COMPILE
     if (updateFloats)
     {
-        UpdateFloatingPointRegisters(pRD);
+        UpdateFloatingPointRegisters(pRD, dac_cast<TADDR>(GetCallSiteSP()));
     }
 #endif // DACCESS_COMPILE
 
     pRD->IsCallerContextValid = FALSE;
-    pRD->IsCallerSPValid      = FALSE;        // Don't add usage of this field.  This is only temporary.
 
     pRD->pCurrentContext->Nip = *(DWORD64 *)&m_pCallerReturnAddress;
     pRD->pCurrentContext->R1 = *(DWORD64 *)&m_pCallSiteSP;
@@ -146,205 +135,85 @@ void InlinedCallFrame::UpdateRegDisplay(const PREGDISPLAY pRD, bool updateFloats
 
     SyncRegDisplayToCurrentContext(pRD);
 
-    LOG((LF_GCROOTS, LL_INFO100000, "STACKWALK    InlinedCallFrame::UpdateRegDisplay(ip:%p, sp:%p)\n", pRD->ControlPC, pRD->SP));
+    LOG((LF_GCROOTS, LL_INFO100000, "STACKWALK    InlinedCallFrame::UpdateRegDisplay_Impl(ip:%p, sp:%p)\n", (void*)pRD->ControlPC, (void*)pRD->SP));
 }
 
-void HelperMethodFrame::UpdateRegDisplay(const PREGDISPLAY pRD, bool updateFloats)
+void FaultingExceptionFrame::UpdateRegDisplay_Impl(const PREGDISPLAY pRD, bool updateFloats)
+{
+    LIMITED_METHOD_DAC_CONTRACT;
+
+    memcpy(pRD->pCurrentContext, &m_ctx, sizeof(T_CONTEXT));
+
+    pRD->ControlPC = ::GetIP(&m_ctx);
+    pRD->SP = ::GetSP(&m_ctx);
+
+#ifdef DACCESS_COMPILE
+    T_CONTEXT *pContext = pRD->pCurrentContext;
+#else
+    T_CONTEXT *pContext = &m_ctx;
+#endif
+
+#define CALLEE_SAVED_REGISTER(regname) pRD->pCurrentContextPointers->regname = (PDWORD64)&pContext->regname;
+    ENUM_CALLEE_SAVED_REGISTERS();
+#undef CALLEE_SAVED_REGISTER
+
+    ClearRegDisplayArgumentAndScratchRegisters(pRD);
+
+    pRD->IsCallerContextValid = FALSE;
+
+    LOG((LF_GCROOTS, LL_INFO100000, "STACKWALK    FaultingExceptionFrame::UpdateRegDisplay_Impl(pc:%p, sp:%p)\n",
+         reinterpret_cast<void*>(pRD->ControlPC), reinterpret_cast<void*>(pRD->SP)));
+}
+
+#ifdef FEATURE_HIJACK
+TADDR ResumableFrame::GetReturnAddressPtr_Impl(void)
+{
+    LIMITED_METHOD_DAC_CONTRACT;
+    return dac_cast<TADDR>(m_Regs) + offsetof(T_CONTEXT, Nip);
+}
+
+void ResumableFrame::UpdateRegDisplay_Impl(const PREGDISPLAY pRD, bool updateFloats)
 {
     CONTRACTL
     {
         NOTHROW;
-	GC_NOTRIGGER;
-	MODE_ANY;
-	PRECONDITION(m_MachState._pRetAddr == PTR_TADDR(&m_MachState.m_nip));
-	SUPPORTS_DAC;
+        GC_NOTRIGGER;
+        MODE_ANY;
+        SUPPORTS_DAC;
     }
     CONTRACTL_END;
 
-#ifndef DACCESS_COMPILE
-    if (updateFloats)
-    {
-        UpdateFloatingPointRegisters(pRD);
-	_ASSERTE(pRD->pCurrentContext->Nip == m_MachState.m_nip);
-    }
-#endif // DACCESS_COMPILE
-
-    pRD->IsCallerContextValid = FALSE;
-    pRD->IsCallerSPValid      = FALSE;        // Don't add usage of this field.  This is only temporary.
-
-    //
-    // Copy the saved state from the frame to the current context.
-    //
-
-    LOG((LF_GCROOTS, LL_INFO100000, "STACKWALK    HelperMethodFrame::UpdateRegDisplay cached ip:%p, sp:%p\n", m_MachState.m_nip, m_MachState.m_sp));
-
-#if defined(DACCESS_COMPILE)
-    // For DAC, we may get here when the HMF is still uninitialized.
-    // So we may need to unwind here.
-    if (!m_MachState.isValid())
-    {
-        // This allocation throws on OOM.
-	MachState* pUnwoundState = (MachState*)DacAllocHostOnlyInstance(sizeof(*pUnwoundState), true);
-
-	InsureInit(pUnwoundState);
-
-	pRD->pCurrentContext->Nip = pRD->ControlPC = pUnwoundState->m_nip;
-	pRD->pCurrentContext->R1 = pRD->SP = pUnwoundState->m_sp;
-
-#define CALLEE_SAVED_REGISTER(regname) pRD->pCurrentContext->regname = pUnwoundState->m_Capture.regname;
-	ENUM_CALLEE_SAVED_REGISTERS();
-#undef CALLEE_SAVED_REGISTER
-
-#define CALLEE_SAVED_REGISTER(regname) pRD->pCurrentContextPointers->regname = pUnwoundState->m_Ptrs.p##regname;
-	ENUM_CALLEE_SAVED_REGISTERS();
-#undef CALLEE_SAVED_REGISTER
-
-	ClearRegDisplayArgumentAndScratchRegisters(pRD);
-
-	return;
-    }
-#endif // DACCESS_COMPILE
-
-    pRD->pCurrentContext->Nip = pRD->ControlPC = m_MachState.m_nip;
-    pRD->pCurrentContext->R1 = pRD->SP = m_MachState.m_sp;
-
-#define CALLEE_SAVED_REGISTER(regname) pRD->pCurrentContext->regname = (m_MachState.m_Ptrs.p##regname != NULL) ? \
-        *m_MachState.m_Ptrs.p##regname : m_MachState.m_Unwound.regname;
-    ENUM_CALLEE_SAVED_REGISTERS();
-#undef CALLEE_SAVED_REGISTER
-
-#define CALLEE_SAVED_REGISTER(regname) pRD->pCurrentContextPointers->regname = m_MachState.m_Ptrs.p##regname;
-    ENUM_CALLEE_SAVED_REGISTERS();
-#undef CALLEE_SAVED_REGISTER
-
-    //
-    // Clear all knowledge of scratch registers.  We're skipping to any
-    // arbitrary point on the stack, and frames aren't required to preserve or
-    // keep track of these anyways.
-    //
-
-    ClearRegDisplayArgumentAndScratchRegisters(pRD);
-}
-
-void FaultingExceptionFrame::UpdateRegDisplay(const PREGDISPLAY pRD, bool updateFloats)
-{
-    LIMITED_METHOD_DAC_CONTRACT;
-
-    memcpy(pRD->pCurrentContext, &m_ctx, sizeof(CONTEXT));
-
-    pRD->ControlPC = m_ctx.Nip;
-
-    pRD->SP = m_ctx.R1;
-
-    pRD->pCurrentContextPointers->R14  = &m_ctx.R14;
-    pRD->pCurrentContextPointers->R15  = &m_ctx.R15;
-    pRD->pCurrentContextPointers->R16  = &m_ctx.R16;
-    pRD->pCurrentContextPointers->R17  = &m_ctx.R17;
-    pRD->pCurrentContextPointers->R18  = &m_ctx.R18;
-    pRD->pCurrentContextPointers->R19  = &m_ctx.R19;
-    pRD->pCurrentContextPointers->R20  = &m_ctx.R20;
-    pRD->pCurrentContextPointers->R21  = &m_ctx.R21;
-    pRD->pCurrentContextPointers->R22  = &m_ctx.R22;
-    pRD->pCurrentContextPointers->R23  = &m_ctx.R23;
-    pRD->pCurrentContextPointers->R24  = &m_ctx.R24;
-    pRD->pCurrentContextPointers->R25  = &m_ctx.R25;
-    pRD->pCurrentContextPointers->R26  = &m_ctx.R26;
-    pRD->pCurrentContextPointers->R27  = &m_ctx.R27;
-    pRD->pCurrentContextPointers->R28  = &m_ctx.R28;
-    pRD->pCurrentContextPointers->R29  = &m_ctx.R29;
-    pRD->pCurrentContextPointers->R30  = &m_ctx.R30;
-    pRD->pCurrentContextPointers->R31  = &m_ctx.R31;
-
-    pRD->IsCallerContextValid = FALSE;
-    pRD->IsCallerSPValid      = FALSE;        // Don't add usage of this field.  This is only temporary.
-}
-
-#ifdef FEATURE_HIJACK
-TADDR ResumableFrame::GetReturnAddressPtr()
-{
-    LIMITED_METHOD_DAC_CONTRACT;
-    return dac_cast<TADDR>(m_Regs) + offsetof(CONTEXT, Nip);
-}
-
-void ResumableFrame::UpdateRegDisplay(const PREGDISPLAY pRD, bool updateFloats)
-{
-    CONTRACT_VOID
-    {
-        NOTHROW;
-	GC_NOTRIGGER;
-	MODE_ANY;
-	SUPPORTS_DAC;
-    }
-    CONTRACT_END;
-
-    CopyMemory(pRD->pCurrentContext, m_Regs, sizeof(CONTEXT));
+    CopyMemory(pRD->pCurrentContext, m_Regs, sizeof(T_CONTEXT));
 
     pRD->ControlPC = m_Regs->Nip;
-
     pRD->SP = m_Regs->R1;
 
-    pRD->pCurrentContextPointers->R14  = &m_Regs->R14;
-    pRD->pCurrentContextPointers->R15  = &m_Regs->R15;
-    pRD->pCurrentContextPointers->R16  = &m_Regs->R16;
-    pRD->pCurrentContextPointers->R17  = &m_Regs->R17;
-    pRD->pCurrentContextPointers->R18  = &m_Regs->R18;
-    pRD->pCurrentContextPointers->R19  = &m_Regs->R19;
-    pRD->pCurrentContextPointers->R20  = &m_Regs->R20;
-    pRD->pCurrentContextPointers->R21  = &m_Regs->R21;
-    pRD->pCurrentContextPointers->R22  = &m_Regs->R22;
-    pRD->pCurrentContextPointers->R23  = &m_Regs->R23;
-    pRD->pCurrentContextPointers->R24  = &m_Regs->R24;
-    pRD->pCurrentContextPointers->R25  = &m_Regs->R25;
-    pRD->pCurrentContextPointers->R26  = &m_Regs->R26;
-    pRD->pCurrentContextPointers->R27  = &m_Regs->R27;
-    pRD->pCurrentContextPointers->R28  = &m_Regs->R28;
-    pRD->pCurrentContextPointers->R29  = &m_Regs->R29;
-    pRD->pCurrentContextPointers->R30  = &m_Regs->R30;
-    pRD->pCurrentContextPointers->R31  = &m_Regs->R31;
+#define CALLEE_SAVED_REGISTER(regname) pRD->pCurrentContextPointers->regname = (PDWORD64)&m_Regs->regname;
+    ENUM_CALLEE_SAVED_REGISTERS();
+#undef CALLEE_SAVED_REGISTER
 
     pRD->IsCallerContextValid = FALSE;
-    pRD->IsCallerSPValid      = FALSE;        // Don't add usage of this field.  This is only temporary.
-    
-    RETURN;
+
+    LOG((LF_GCROOTS, LL_INFO100000, "STACKWALK    ResumableFrame::UpdateRegDisplay_Impl(pc:%p, sp:%p)\n",
+         reinterpret_cast<void*>(pRD->ControlPC), reinterpret_cast<void*>(pRD->SP)));
 }
 
 // The HijackFrame has to know the registers that are pushed by OnHijackTripThread
-void HijackFrame::UpdateRegDisplay(const PREGDISPLAY pRD, bool updateFloats)
+void HijackFrame::UpdateRegDisplay_Impl(const PREGDISPLAY pRD, bool updateFloats)
 {
-    CONTRACTL {
-        NOTHROW;
-	GC_NOTRIGGER;
-	SUPPORTS_DAC;
-    }
-    CONTRACTL_END;
+    LIMITED_METHOD_CONTRACT;
 
     pRD->IsCallerContextValid = FALSE;
-    pRD->IsCallerSPValid      = FALSE;        // Don't add usage of this field.  This is only temporary.
 
     pRD->pCurrentContext->Nip = m_ReturnAddress;
-    pRD->pCurrentContext->R1 = PTR_TO_MEMBER_TADDR(HijackArgs, m_Args, Nip) + sizeof(void *);   // FIXME TARGET_POWERPC64!!!
-    
-    UpdateRegDisplayFromCalleeSavedRegisters(pRD, &(m_Args->Regs));
+    pRD->pCurrentContext->R1 = PTR_TO_MEMBER_TADDR(HijackArgs, m_Args, Nip) + sizeof(void *);
 
-//    pRD->pCurrentContextPointers->R0 = NULL;
-//    pRD->pCurrentContextPointers->R1 = NULL;
-//    pRD->pCurrentContextPointers->R2 = NULL;
-//    pRD->pCurrentContextPointers->R3 = NULL;
-//    pRD->pCurrentContextPointers->R4 = NULL;
-//    pRD->pCurrentContextPointers->R5 = NULL;
-//    pRD->pCurrentContextPointers->R6 = NULL;
-//    pRD->pCurrentContextPointers->Rax = (PULONG64)&m_Args->Rax;   // FIXME TARGET_POWERPC64!!!
+    UpdateRegDisplayFromCalleeSavedRegisters(pRD, &(m_Args->Regs));
 
     SyncRegDisplayToCurrentContext(pRD);
 
-/*
-   // This only describes the top-most frame
-   pRD->pContext = NULL;
-
-   pRD->PCTAddr = dac_cast<TADDR>(m_Args) + offsetof(HijackArgs, Nip);
-   //pRD->pPC  = PTR_SLOT(pRD->PCTAddr);
-   pRD->SP   = (ULONG64)(pRD->PCTAddr + sizeof(TADDR));
-*/
+    LOG((LF_GCROOTS, LL_INFO100000, "STACKWALK    HijackFrame::UpdateRegDisplay_Impl(pc:%p, sp:%p)\n",
+         reinterpret_cast<void*>(pRD->ControlPC), reinterpret_cast<void*>(pRD->SP)));
 }
 #endif // FEATURE_HIJACK
 

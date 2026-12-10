@@ -489,6 +489,8 @@ public:
         m_sub_loc[1] = DW_OP_reg29;
 #elif defined(TARGET_ARM)
         m_sub_loc[1] = DW_OP_reg11;
+#elif defined(TARGET_POWERPC64)
+        m_sub_loc[1] = DW_OP_reg31;
 #else
 #error Unsupported platform!
 #endif
