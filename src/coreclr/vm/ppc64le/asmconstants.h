@@ -13,10 +13,6 @@
 
 #include "../../inc/switches.h"
 
-#ifndef __ASSEMBLER__
-#include "gmscpu.h"
-#endif
-
 #ifndef ASMCONSTANTS_C_ASSERT
 #define ASMCONSTANTS_C_ASSERT(cond)
 #endif
@@ -69,17 +65,8 @@ ASMCONSTANTS_C_ASSERT(DelegateObject___target == offsetof(DelegateObject, _targe
 // MachState offsets (ppc64le/gmscpu.h)
 
 #define               OFFSETOF__MachState__m_nip            0x00
-ASMCONSTANTS_C_ASSERT(OFFSETOF__MachState__m_nip
-                    == offsetof(MachState, m_nip));
-
 #define               OFFSETOF__MachState__m_sp             0x08
-ASMCONSTANTS_C_ASSERT(OFFSETOF__MachState__m_sp
-                    == offsetof(MachState, m_sp));
-
 #define               OFFSETOF__MachState__m_Capture        0x10
-ASMCONSTANTS_C_ASSERT(OFFSETOF__MachState__m_Capture
-                    == offsetof(MachState, m_Capture));
-
 #define               OFFSETOF__MachState__m_Ptrs           0xA0
 #define               OFFSETOF__MachState___pRetAddr        0x130
 
@@ -91,6 +78,13 @@ ASMCONSTANTS_C_ASSERT(OFFSETOF__MachState__m_Capture
 #define               OFFSETOF__LazyMachState__m_CaptureSp  0x1D0
 #endif
 
+#ifdef __gmsPPC64LE_h__
+ASMCONSTANTS_C_ASSERT(OFFSETOF__MachState__m_nip
+                    == offsetof(MachState, m_nip));
+ASMCONSTANTS_C_ASSERT(OFFSETOF__MachState__m_sp
+                    == offsetof(MachState, m_sp));
+ASMCONSTANTS_C_ASSERT(OFFSETOF__MachState__m_Capture
+                    == offsetof(MachState, m_Capture));
 ASMCONSTANTS_C_ASSERT(OFFSETOF__MachState__m_Ptrs
                     == offsetof(MachState, m_Ptrs));
 ASMCONSTANTS_C_ASSERT(OFFSETOF__MachState___pRetAddr
@@ -99,10 +93,13 @@ ASMCONSTANTS_C_ASSERT(OFFSETOF__LazyMachState__m_CaptureNip
                     == offsetof(LazyMachState, m_CaptureNip));
 ASMCONSTANTS_C_ASSERT(OFFSETOF__LazyMachState__m_CaptureSp
                     == offsetof(LazyMachState, m_CaptureSp));
+#endif // __gmsPPC64LE_h__
 
+#ifdef FEATURE_VARARGS
 #define               OFFSETOF__VASigCookie__pPInvokeILStub     0x8
 ASMCONSTANTS_C_ASSERT(OFFSETOF__VASigCookie__pPInvokeILStub
                     == offsetof(VASigCookie, pPInvokeILStub));
+#endif // FEATURE_VARARGS
 
 #if 0
 
@@ -158,8 +155,8 @@ ASMCONSTANTS_C_ASSERT(FixupPrecodeData__PrecodeFixupThunk == offsetof(FixupPreco
 #define StubPrecodeData__Target 0x08
 ASMCONSTANTS_C_ASSERT(StubPrecodeData__Target            == offsetof(StubPrecodeData, Target))
 
-#define StubPrecodeData__MethodDesc 0x00
-ASMCONSTANTS_C_ASSERT(StubPrecodeData__MethodDesc        == offsetof(StubPrecodeData, MethodDesc))
+#define StubPrecodeData__SecretParam 0x00
+ASMCONSTANTS_C_ASSERT(StubPrecodeData__SecretParam        == offsetof(StubPrecodeData, SecretParam))
 
 #define CallCountingStubData__RemainingCallCountCell 0x00
 ASMCONSTANTS_C_ASSERT(CallCountingStubData__RemainingCallCountCell == offsetof(CallCountingStubData, RemainingCallCountCell))

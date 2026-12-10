@@ -13,7 +13,7 @@ STUB_PAGE_SIZE = 65536
 
 LEAF_ENTRY StubPrecodeCode, _TEXT
 	addis %r11, %r12, STUB_PAGE_SIZE@high
-	ld %r11, DATA_SLOT(StubPrecode, MethodDesc)(%r11)
+	ld %r11, DATA_SLOT(StubPrecode, SecretParam)(%r11)
 			
 	addis %r12, %r12, STUB_PAGE_SIZE@high
 	ld %r12, DATA_SLOT(StubPrecode, Target)(%r12)

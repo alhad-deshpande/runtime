@@ -50,10 +50,10 @@ void LazyMachState::unwindLazyState(LazyMachState* baseState,
     do
     {
 #if defined(DACCESS_COMPILE)
-        HRESULT hr = DacVirtualUnwind(threadId, &ctx, &nonVolRegPtrs);
-        if (FAILED(hr))
+        BOOL success = DacUnwindStackFrame(&ctx, &nonVolRegPtrs);
+        if (!success)
         {
-            DacError(hr);
+            DacError(E_FAIL);
         }
 #else
         BOOL success = PAL_VirtualUnwind(&ctx, &nonVolRegPtrs);
