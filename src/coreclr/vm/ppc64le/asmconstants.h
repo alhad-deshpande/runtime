@@ -101,7 +101,9 @@ ASMCONSTANTS_C_ASSERT(OFFSETOF__VASigCookie__pPInvokeILStub
                     == offsetof(VASigCookie, pPInvokeILStub));
 #endif // FEATURE_VARARGS
 
-#if 0
+#define               SIZEOF__CONTEXT                 0x240
+ASMCONSTANTS_C_ASSERT(SIZEOF__CONTEXT
+                    == sizeof(T_CONTEXT));
 
 #define               SIZEOF__FaultingExceptionFrame  (0x20 + SIZEOF__CONTEXT)
 ASMCONSTANTS_C_ASSERT(SIZEOF__FaultingExceptionFrame
@@ -110,8 +112,6 @@ ASMCONSTANTS_C_ASSERT(SIZEOF__FaultingExceptionFrame
 #define               OFFSETOF__FaultingExceptionFrame__m_fFilterExecuted 0x10
 ASMCONSTANTS_C_ASSERT(OFFSETOF__FaultingExceptionFrame__m_fFilterExecuted
                     == offsetof(FaultingExceptionFrame, m_fFilterExecuted));
-
-#endif
 
 // For JIT_PInvokeBegin and JIT_PInvokeEnd helpers
 #define               OFFSETOF__InlinedCallFrame__m_Datum 0x10
@@ -157,6 +157,9 @@ ASMCONSTANTS_C_ASSERT(StubPrecodeData__Target            == offsetof(StubPrecode
 
 #define StubPrecodeData__SecretParam 0x00
 ASMCONSTANTS_C_ASSERT(StubPrecodeData__SecretParam        == offsetof(StubPrecodeData, SecretParam))
+
+#define ThisPtrRetBufPrecodeData__Target 0x00
+ASMCONSTANTS_C_ASSERT(ThisPtrRetBufPrecodeData__Target    == offsetof(ThisPtrRetBufPrecodeData, Target))
 
 #define CallCountingStubData__RemainingCallCountCell 0x00
 ASMCONSTANTS_C_ASSERT(CallCountingStubData__RemainingCallCountCell == offsetof(CallCountingStubData, RemainingCallCountCell))

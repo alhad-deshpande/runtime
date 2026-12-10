@@ -93,7 +93,7 @@ inline CorDebugRegister ConvertRegNumToCorDebugRegister(ICorDebugInfo::RegNum re
     return g_JITToCorDbgReg[reg];
 }
 
-inline LPVOID CORDbgGetIP(DT_CONTEXT *context)
+inline LPVOID CORDbgGetIP(const T_CONTEXT *context)
 {
     CONTRACTL
     {
@@ -104,10 +104,10 @@ inline LPVOID CORDbgGetIP(DT_CONTEXT *context)
     }
     CONTRACTL_END;
 
-    return (LPVOID)(size_t)(context->Nip);// Link ??
+    return (LPVOID)(size_t)(context->Nip);
 }
 
-inline void CORDbgSetIP(DT_CONTEXT *context, LPVOID ip)
+inline void CORDbgSetIP(T_CONTEXT *context, LPVOID ip)
 {
     CONTRACTL
     {
@@ -118,11 +118,10 @@ inline void CORDbgSetIP(DT_CONTEXT *context, LPVOID ip)
     }
     CONTRACTL_END;
 
-    //context->Link = (DWORD64)ip; // Link?
-    context->Nip = (DWORD64)ip; // Link?
+    context->Nip = (DWORD64)ip;
 }
 
-inline LPVOID CORDbgGetSP(const DT_CONTEXT * context)
+inline CORDB_ADDRESS CORDbgGetSP(const T_CONTEXT * context)
 {
     CONTRACTL
     {
@@ -133,7 +132,7 @@ inline LPVOID CORDbgGetSP(const DT_CONTEXT * context)
     }
     CONTRACTL_END;
 
-    return (LPVOID)(size_t)(context->Gpr[1]);
+    return (CORDB_ADDRESS)(context->R1);
 }
 
 inline void CORDbgSetSP(DT_CONTEXT *context, LPVOID sp)
@@ -187,7 +186,7 @@ inline void CORDbgInsertBreakpointExImpl(UNALIGNED CORDB_ADDRESS_TYPE *address)
     CORDbgSetInstruction(address, CORDbg_BREAK_INSTRUCTION);
 }
 
-inline void CORDbgAdjustPCForBreakInstruction(DT_CONTEXT* pContext)
+inline void CORDbgAdjustPCForBreakInstruction(T_CONTEXT* pContext)
 {
     LIMITED_METHOD_CONTRACT;
     // PowerPC64 leaves NIP at the breakpoint instruction. No adjustment needed, hence empty return.
@@ -200,23 +199,20 @@ inline bool AddressIsBreakpoint(CORDB_ADDRESS_TYPE* address)
     return CORDbgGetInstruction(address) == CORDbg_BREAK_INSTRUCTION;
 }
 
-inline void SetSSFlag(DT_CONTEXT *pContext)
+inline void SetSSFlag(T_CONTEXT *pContext)
 {
     _ASSERTE(pContext != NULL);
-    _ASSERTE(!"NYI SetSSFlag");
 }
 
-inline void UnsetSSFlag(DT_CONTEXT *pContext)
+inline void UnsetSSFlag(T_CONTEXT *pContext)
 {
     _ASSERTE(pContext != NULL);
-    _ASSERTE(!"NYI UnsetSSFlag");
 }
 
-inline bool IsSSFlagEnabled(DT_CONTEXT * context)
+inline bool IsSSFlagEnabled(T_CONTEXT * context)
 {
     _ASSERTE(context != NULL);
-    _ASSERTE(!"NYI IsSSFlagEnabled");
-    return 0;
+    return false;
 }
 
 inline bool PRDIsEqual(PRD_TYPE p1, PRD_TYPE p2)

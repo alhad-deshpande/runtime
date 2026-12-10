@@ -28,9 +28,8 @@ class MethodDesc;
 //
 // functions implemented in POWERPC64 assembly
 //
-EXTERN_C void SinglecastDelegateInvokeStub();
 
-#define STACK_ALIGN_SIZE                        16    // for ppc64le stack align size is 16 
+#define STACK_ALIGN_SIZE                        16    // for ppc64le stack align size is 16
 
 #define JUMP_ALLOCATE_SIZE                      28   // # bytes to allocate for a 64-bit jump instruction
 #define BACK_TO_BACK_JUMP_ALLOCATE_SIZE         28   // # bytes to allocate for a back to back 64-bit jump instruction

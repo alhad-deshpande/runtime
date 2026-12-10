@@ -74,16 +74,16 @@ LEAF_END HelperMethodFrameRestoreState, _TEXT
 //  P/Invoke calls. If it is modified, the JIT64 compiler's code
 //  generation will need to altered accordingly.
 //
-// EXTERN_C VOID __stdcall NDirectImportThunk()
+// EXTERN_C VOID __stdcall PInvokeImportThunk()
 //
-// On entry:  r11 = NDirectMethodDesc* (METHODDESC_REGISTER)
+// On entry:  r11 = MethodDesc* (METHODDESC_REGISTER)
 // On return: branches to the resolved native target
 //
-NESTED_ENTRY NDirectImportThunk, _TEXT, NoHandler
+NESTED_ENTRY PInvokeImportThunk, _TEXT, NoHandler
     // ELFv2 Global Entry Point: establish our TOC from r12 == our own address.
     std  %r2, 24(%r1)
-    addis %r2, %r12, (.TOC.-NDirectImportThunk)@ha
-    addi  %r2, %r2,  (.TOC.-NDirectImportThunk)@l
+    addis %r2, %r12, (.TOC.-PInvokeImportThunk)@ha
+    addi  %r2, %r2,  (.TOC.-PInvokeImportThunk)@l
 
     // Standard frame: save LR, r31, then allocate.
     mflr  %r0
@@ -159,10 +159,10 @@ NESTED_ENTRY NDirectImportThunk, _TEXT, NoHandler
     stfd %f30, 472(%r1)
     stfd %f31, 480(%r1)
 
-    // Call NDirectImportWorker(NDirectMethodDesc* pMD).
+    // Call PInvokeImportWorker(MethodDesc* pMD).
     // pMD == r11 (METHODDESC_REGISTER); move it to r3 (first argument register).
     mr   %r3, %r11
-    bl   C_FUNC(NDirectImportWorker)
+    bl   C_FUNC(PInvokeImportWorker)
     nop
     // r3 now holds the resolved native function address.
     mr   %r12, %r3    // save target; r12 is ELFv2 indirect-call register
@@ -243,7 +243,7 @@ NESTED_ENTRY NDirectImportThunk, _TEXT, NoHandler
     // GEP prolog can compute its own TOC correctly.
     mtctr %r12
     bctr
-NESTED_END NDirectImportThunk, _TEXT
+NESTED_END PInvokeImportThunk, _TEXT
 
 #ifdef FEATURE_HIJACK
 
@@ -257,21 +257,6 @@ NESTED_ENTRY OnHijackTripThread, _TEXT, NoHandler
 NESTED_END OnHijackTripThread, _TEXT
 
 #endif // FEATURE_HIJACK
-
-LEAF_ENTRY SinglecastDelegateInvokeStub, _TEXT
-    cmpdi %r3, 0
-    beq LOCAL_LABEL(NullObject)
-
-    ld %r12, DelegateObject___methodPtr(%r3)
-    ld %r3, DelegateObject___target(%r3)
-
-    mtctr %r12
-    bctr
-
-LOCAL_LABEL(NullObject):
-    li %r3, CORINFO_NullReferenceException_ASM
-    b C_FUNC(JIT_InternalThrow)
-LEAF_END SinglecastDelegateInvokeStub, _TEXT
 
 #ifdef FEATURE_TIERED_COMPILATION
 NESTED_ENTRY OnCallCountThresholdReachedStub, _TEXT, NoHandler

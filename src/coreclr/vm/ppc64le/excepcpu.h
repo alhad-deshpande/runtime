@@ -19,8 +19,8 @@
 class FaultingExceptionFrame;
 
 
-#define THROW_CONTROL_FOR_THREAD_FUNCTION  RedirectForThrowControl
-EXTERN_C void RedirectForThrowControl();
+#define THROW_CONTROL_FOR_THREAD_FUNCTION  RedirectForThreadAbort
+EXTERN_C void RedirectForThreadAbort();
 
 #define STATUS_CLR_GCCOVER_CODE         STATUS_PRIVILEGED_INSTRUCTION
 

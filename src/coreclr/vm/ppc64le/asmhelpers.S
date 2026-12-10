@@ -245,3 +245,189 @@ NESTED_ENTRY CallEHFilterFunclet, _TEXT, NoHandler
     blr
 
 NESTED_END CallEHFilterFunclet, _TEXT
+
+// ------------------------------------------------------------------
+// ThisPtrRetBufPrecodeWorker
+//
+// In: METHODDESC_REGISTER (%r11) = pointer to ThisPtrRetBufPrecodeData
+//     r3 = This pointer
+//     r4 = Return buffer pointer
+//
+LEAF_ENTRY ThisPtrRetBufPrecodeWorker, _TEXT
+    ld    %r12, ThisPtrRetBufPrecodeData__Target(METHODDESC_REGISTER)
+    mr    %r0, %r3     // Move first arg pointer (this) to temp register
+    mr    %r3, %r4     // Move ret buf arg pointer to first arg (r3)
+    mr    %r4, %r0     // Move temp register to second arg (r4)
+    mtctr %r12
+    bctr
+LEAF_END ThisPtrRetBufPrecodeWorker, _TEXT
+
+// ------------------------------------------------------------------
+// GenerateRedirectedStubWithFrame
+//
+.macro GenerateRedirectedStubWithFrame stub, target
+    NESTED_ENTRY \stub, _TEXT, NoHandler
+        mflr  %r0
+        std   %r0, 16(%r1)
+        std   %r31, -8(%r1)
+        stdu  %r1, -(SIZEOF__FaultingExceptionFrame + 32)(%r1)
+        .cfi_def_cfa_offset (SIZEOF__FaultingExceptionFrame + 32)
+        .cfi_offset 65, 16
+        .cfi_offset 31, -8
+        mr    %r31, %r1
+        .cfi_def_cfa_register 31
+
+        addi  %r3, %r1, 32
+
+        li    %r0, 0
+        std   %r0, 0(%r3)
+        std   %r0, OFFSETOF__FaultingExceptionFrame__m_fFilterExecuted(%r3)
+
+        bl    C_FUNC(\target)
+        nop
+        trap
+    NESTED_END \stub, _TEXT
+.endm
+
+GenerateRedirectedStubWithFrame RedirectForThreadAbort, ThrowControlForThread
+
+// ------------------------------------------------------------------
+// Helper to construct a TransitionBlock and call IL_Throw_Impl / IL_ThrowExact_Impl / IL_Rethrow_Impl
+//
+NESTED_ENTRY IL_Throw, _TEXT, NoHandler
+    std   %r2, 24(%r1)
+    addis %r2, %r12, (.TOC.-IL_Throw)@ha
+    addi  %r2, %r2, (.TOC.-IL_Throw)@l
+    mflr  %r0
+    std   %r0, 16(%r1)
+    std   %r31, -8(%r1)
+    stdu  %r1, -496(%r1)
+    .cfi_def_cfa_offset 496
+    .cfi_offset 65, 16
+    .cfi_offset 31, -8
+    mr    %r31, %r1
+    .cfi_def_cfa_register 31
+
+    std   %r3, 32(%r1)
+    std   %r4, 40(%r1)
+    std   %r5, 48(%r1)
+    std   %r6, 56(%r1)
+    std   %r7, 64(%r1)
+    std   %r8, 72(%r1)
+    std   %r9, 80(%r1)
+    std   %r10, 88(%r1)
+
+    std   %r14, 200(%r1)
+    std   %r15, 208(%r1)
+    std   %r16, 216(%r1)
+    std   %r17, 224(%r1)
+    std   %r18, 232(%r1)
+    std   %r19, 240(%r1)
+    std   %r20, 248(%r1)
+    std   %r21, 256(%r1)
+    std   %r22, 264(%r1)
+    std   %r23, 272(%r1)
+    std   %r24, 280(%r1)
+    std   %r25, 288(%r1)
+    std   %r26, 296(%r1)
+    std   %r27, 304(%r1)
+    std   %r28, 312(%r1)
+    std   %r29, 320(%r1)
+    std   %r30, 328(%r1)
+    std   %r31, 336(%r1)
+
+    // Call IL_Throw_Impl(Object* obj, TransitionBlock* transitionBlock)
+    mr    %r4, %r1
+    bl    C_FUNC(IL_Throw_Impl)
+    nop
+    trap
+NESTED_END IL_Throw, _TEXT
+
+NESTED_ENTRY IL_ThrowExact, _TEXT, NoHandler
+    std   %r2, 24(%r1)
+    addis %r2, %r12, (.TOC.-IL_ThrowExact)@ha
+    addi  %r2, %r2, (.TOC.-IL_ThrowExact)@l
+    mflr  %r0
+    std   %r0, 16(%r1)
+    std   %r31, -8(%r1)
+    stdu  %r1, -496(%r1)
+    .cfi_def_cfa_offset 496
+    .cfi_offset 65, 16
+    .cfi_offset 31, -8
+    mr    %r31, %r1
+    .cfi_def_cfa_register 31
+
+    std   %r3, 32(%r1)
+    std   %r4, 40(%r1)
+    std   %r5, 48(%r1)
+    std   %r6, 56(%r1)
+    std   %r7, 64(%r1)
+    std   %r8, 72(%r1)
+    std   %r9, 80(%r1)
+    std   %r10, 88(%r1)
+
+    std   %r14, 200(%r1)
+    std   %r15, 208(%r1)
+    std   %r16, 216(%r1)
+    std   %r17, 224(%r1)
+    std   %r18, 232(%r1)
+    std   %r19, 240(%r1)
+    std   %r20, 248(%r1)
+    std   %r21, 256(%r1)
+    std   %r22, 264(%r1)
+    std   %r23, 272(%r1)
+    std   %r24, 280(%r1)
+    std   %r25, 288(%r1)
+    std   %r26, 296(%r1)
+    std   %r27, 304(%r1)
+    std   %r28, 312(%r1)
+    std   %r29, 320(%r1)
+    std   %r30, 328(%r1)
+    std   %r31, 336(%r1)
+
+    // Call IL_ThrowExact_Impl(Object* obj, TransitionBlock* transitionBlock)
+    mr    %r4, %r1
+    bl    C_FUNC(IL_ThrowExact_Impl)
+    nop
+    trap
+NESTED_END IL_ThrowExact, _TEXT
+
+NESTED_ENTRY IL_Rethrow, _TEXT, NoHandler
+    std   %r2, 24(%r1)
+    addis %r2, %r12, (.TOC.-IL_Rethrow)@ha
+    addi  %r2, %r2, (.TOC.-IL_Rethrow)@l
+    mflr  %r0
+    std   %r0, 16(%r1)
+    std   %r31, -8(%r1)
+    stdu  %r1, -496(%r1)
+    .cfi_def_cfa_offset 496
+    .cfi_offset 65, 16
+    .cfi_offset 31, -8
+    mr    %r31, %r1
+    .cfi_def_cfa_register 31
+
+    std   %r14, 200(%r1)
+    std   %r15, 208(%r1)
+    std   %r16, 216(%r1)
+    std   %r17, 224(%r1)
+    std   %r18, 232(%r1)
+    std   %r19, 240(%r1)
+    std   %r20, 248(%r1)
+    std   %r21, 256(%r1)
+    std   %r22, 264(%r1)
+    std   %r23, 272(%r1)
+    std   %r24, 280(%r1)
+    std   %r25, 288(%r1)
+    std   %r26, 296(%r1)
+    std   %r27, 304(%r1)
+    std   %r28, 312(%r1)
+    std   %r29, 320(%r1)
+    std   %r30, 328(%r1)
+    std   %r31, 336(%r1)
+
+    // Call IL_Rethrow_Impl(TransitionBlock* transitionBlock)
+    mr    %r3, %r1
+    bl    C_FUNC(IL_Rethrow_Impl)
+    nop
+    trap
+NESTED_END IL_Rethrow, _TEXT

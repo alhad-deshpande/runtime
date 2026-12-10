@@ -10426,6 +10426,74 @@ void SoftwareExceptionFrame::UpdateContextFromTransitionBlock(TransitionBlock *p
     }
 }
 
+#elif defined(TARGET_POWERPC64)
+
+void SoftwareExceptionFrame::UpdateContextFromTransitionBlock(TransitionBlock *pTransitionBlock)
+{
+    LIMITED_METHOD_CONTRACT;
+
+    m_Context.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER | CONTEXT_FLOATING_POINT;
+
+    // Copy argument registers (R3-R10)
+    m_Context.R3 = pTransitionBlock->m_argumentRegisters.R3;
+    m_Context.R4 = pTransitionBlock->m_argumentRegisters.R4;
+    m_Context.R5 = pTransitionBlock->m_argumentRegisters.R5;
+    m_Context.R6 = pTransitionBlock->m_argumentRegisters.R6;
+    m_Context.R7 = pTransitionBlock->m_argumentRegisters.R7;
+    m_Context.R8 = pTransitionBlock->m_argumentRegisters.R8;
+    m_Context.R9 = pTransitionBlock->m_argumentRegisters.R9;
+    m_Context.R10 = pTransitionBlock->m_argumentRegisters.R10;
+
+    // Copy callee-saved registers (R14-R31)
+#define CALLEE_SAVED_REGISTER(regname) m_Context.regname = pTransitionBlock->m_calleeSavedRegisters.regname;
+    ENUM_CALLEE_SAVED_REGISTERS();
+#undef CALLEE_SAVED_REGISTER
+
+    // Copy floating-point argument registers (F1-F13)
+    m_Context.F1 = pTransitionBlock->m_floatArgumentRegisters.d[0];
+    m_Context.F2 = pTransitionBlock->m_floatArgumentRegisters.d[1];
+    m_Context.F3 = pTransitionBlock->m_floatArgumentRegisters.d[2];
+    m_Context.F4 = pTransitionBlock->m_floatArgumentRegisters.d[3];
+    m_Context.F5 = pTransitionBlock->m_floatArgumentRegisters.d[4];
+    m_Context.F6 = pTransitionBlock->m_floatArgumentRegisters.d[5];
+    m_Context.F7 = pTransitionBlock->m_floatArgumentRegisters.d[6];
+    m_Context.F8 = pTransitionBlock->m_floatArgumentRegisters.d[7];
+    m_Context.F9 = pTransitionBlock->m_floatArgumentRegisters.d[8];
+    m_Context.F10 = pTransitionBlock->m_floatArgumentRegisters.d[9];
+    m_Context.F11 = pTransitionBlock->m_floatArgumentRegisters.d[10];
+    m_Context.F12 = pTransitionBlock->m_floatArgumentRegisters.d[11];
+    m_Context.F13 = pTransitionBlock->m_floatArgumentRegisters.d[12];
+
+    // Copy floating-point callee-saved registers (F14-F31)
+    m_Context.F14 = pTransitionBlock->m_floatCalleeSaveRegisters.d[0];
+    m_Context.F15 = pTransitionBlock->m_floatCalleeSaveRegisters.d[1];
+    m_Context.F16 = pTransitionBlock->m_floatCalleeSaveRegisters.d[2];
+    m_Context.F17 = pTransitionBlock->m_floatCalleeSaveRegisters.d[3];
+    m_Context.F18 = pTransitionBlock->m_floatCalleeSaveRegisters.d[4];
+    m_Context.F19 = pTransitionBlock->m_floatCalleeSaveRegisters.d[5];
+    m_Context.F20 = pTransitionBlock->m_floatCalleeSaveRegisters.d[6];
+    m_Context.F21 = pTransitionBlock->m_floatCalleeSaveRegisters.d[7];
+    m_Context.F22 = pTransitionBlock->m_floatCalleeSaveRegisters.d[8];
+    m_Context.F23 = pTransitionBlock->m_floatCalleeSaveRegisters.d[9];
+    m_Context.F24 = pTransitionBlock->m_floatCalleeSaveRegisters.d[10];
+    m_Context.F25 = pTransitionBlock->m_floatCalleeSaveRegisters.d[11];
+    m_Context.F26 = pTransitionBlock->m_floatCalleeSaveRegisters.d[12];
+    m_Context.F27 = pTransitionBlock->m_floatCalleeSaveRegisters.d[13];
+    m_Context.F28 = pTransitionBlock->m_floatCalleeSaveRegisters.d[14];
+    m_Context.F29 = pTransitionBlock->m_floatCalleeSaveRegisters.d[15];
+    m_Context.F30 = pTransitionBlock->m_floatCalleeSaveRegisters.d[16];
+    m_Context.F31 = pTransitionBlock->m_floatCalleeSaveRegisters.d[17];
+
+    // Set up context pointers for callee-saved registers
+#define CALLEE_SAVED_REGISTER(regname) m_ContextPointers.regname = &m_Context.regname;
+    ENUM_CALLEE_SAVED_REGISTERS();
+#undef CALLEE_SAVED_REGISTER
+
+    m_Context.R1 = (UINT_PTR)(pTransitionBlock + 1);
+    m_Context.Nip = pTransitionBlock->m_ReturnAddress;
+    m_ReturnAddress = pTransitionBlock->m_ReturnAddress;
+}
+
 #endif // TARGET_X86
 
 //
