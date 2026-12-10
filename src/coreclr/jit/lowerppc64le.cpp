@@ -29,7 +29,6 @@ XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
 #ifdef FEATURE_HW_INTRINSICS
 #include "hwintrinsic.h"
 #endif
-#include "ex.h"
 
 //------------------------------------------------------------------------
 // IsCallTargetInRange: Can a call target address be encoded in-place?
@@ -162,7 +161,7 @@ bool Lowering::IsContainableImmed(GenTree* parentNode, GenTree* childNode) const
 //
 bool Lowering::IsContainableUnaryOrBinaryOp(GenTree* parentNode, GenTree* childNode) const
 {
-    _ASSERTE(!"NYI");
+    return false;
 }
 #endif
 
@@ -361,7 +360,7 @@ void Lowering::LowerPutArgStk(GenTreePutArgStk* putArgNode)
 //    don't expect to see them here.
 //    i) GT_CAST(float/double, int type with overflow detection)
 //
-GenTree* Lowering::LowerCast(GenTree* tree)
+void Lowering::LowerCast(GenTree* tree)
 {
     assert(tree->OperGet() == GT_CAST);
 
@@ -383,8 +382,6 @@ GenTree* Lowering::LowerCast(GenTree* tree)
 
     // Now determine if we have operands that should be contained.
     ContainCheckCast(tree->AsCast());
-
-    return nullptr;
 }
 
 //------------------------------------------------------------------------
@@ -417,16 +414,16 @@ void Lowering::LowerRotate(GenTree* tree)
 
         if (rotateLeftIndexNode->IsCnsIntOrI())
         {
-            ssize_t rotateLeftIndex                    = rotateLeftIndexNode->AsIntCon()->gtIconVal;
-            ssize_t rotateRightIndex                   = rotatedValueBitSize - rotateLeftIndex;
-            rotateLeftIndexNode->AsIntCon()->gtIconVal = rotateRightIndex;
+            ssize_t rotateLeftIndex  = rotateLeftIndexNode->AsIntCon()->IconValue();
+            ssize_t rotateRightIndex = rotatedValueBitSize - rotateLeftIndex;
+            rotateLeftIndexNode->AsIntCon()->SetIconValue(rotateRightIndex);
         }
         else
         {
             // Variable amount: negate the count; the rotate instruction
             // will mask it to [0, W-1] so -n mod W == W-n.
             GenTree* tmp =
-                compiler->gtNewOperNode(GT_NEG, genActualType(rotateLeftIndexNode->gtType), rotateLeftIndexNode);
+                m_compiler->gtNewOperNode(GT_NEG, genActualType(rotateLeftIndexNode->gtType), rotateLeftIndexNode);
             BlockRange().InsertAfter(rotateLeftIndexNode, tmp);
             tree->AsOp()->gtOp2 = tmp;
         }
@@ -451,7 +448,7 @@ const int POST_INDEXED_ADDRESSING_MAX_DISTANCE = 16;
 //
 bool Lowering::TryMoveAddSubRMWAfterIndir(GenTreeLclVarCommon* store)
 {
-    _ASSERTE(!"NYI");
+    return false;
 }
 
 //------------------------------------------------------------------------
@@ -467,7 +464,7 @@ bool Lowering::TryMoveAddSubRMWAfterIndir(GenTreeLclVarCommon* store)
 //
 bool Lowering::TryMakeIndirAndStoreAdjacent(GenTreeIndir* prevIndir, GenTreeLclVarCommon* store)
 {
-    _ASSERTE(!"NYI");
+    return false;
 }
 
 #ifdef FEATURE_HW_INTRINSICS
@@ -503,6 +500,7 @@ void Lowering::LowerHWIntrinsicFusedMultiplyAddScalar(GenTreeHWIntrinsic* node)
 GenTree* Lowering::LowerHWIntrinsic(GenTreeHWIntrinsic* node)
 {
     _ASSERTE(!"NYI");
+    return nullptr;
 }
 
 //----------------------------------------------------------------------------------------------
@@ -517,6 +515,7 @@ GenTree* Lowering::LowerHWIntrinsic(GenTreeHWIntrinsic* node)
 bool Lowering::IsValidConstForMovImm(GenTreeHWIntrinsic* node)
 {
     _ASSERTE(!"NYI");
+    return false;
 }
 
 //----------------------------------------------------------------------------------------------
@@ -529,6 +528,7 @@ bool Lowering::IsValidConstForMovImm(GenTreeHWIntrinsic* node)
 GenTree* Lowering::LowerHWIntrinsicCmpOp(GenTreeHWIntrinsic* node, genTreeOps cmpOp)
 {
     _ASSERTE(!"NYI");
+    return nullptr;
 }
 
 //----------------------------------------------------------------------------------------------
@@ -547,6 +547,7 @@ GenTree* Lowering::LowerHWIntrinsicCmpOp(GenTreeHWIntrinsic* node, genTreeOps cm
 GenTree* Lowering::LowerHWIntrinsicCreate(GenTreeHWIntrinsic* node)
 {
     _ASSERTE(!"NYI");
+    return nullptr;
 }
 
 //----------------------------------------------------------------------------------------------
@@ -558,6 +559,7 @@ GenTree* Lowering::LowerHWIntrinsicCreate(GenTreeHWIntrinsic* node)
 GenTree* Lowering::LowerHWIntrinsicDot(GenTreeHWIntrinsic* node)
 {
     _ASSERTE(!"NYI");
+    return nullptr;
 }
 #endif // FEATURE_HW_INTRINSICS
 
@@ -623,7 +625,7 @@ void Lowering::ContainCheckIndir(GenTreeIndir* indirNode)
     // A local's address must be contained into the indirection (stack addr mode): the emitter
     // cannot track GC lifetime of a local whose address was evaluated into a register.
     if (addr->OperIs(GT_LCL_ADDR) && !indirNode->OperIs(GT_NULLCHECK) &&
-        IsContainableLclAddr(addr->AsLclFld(), indirNode->Size()))
+        IsContainableLclAddr(addr->AsLclFld(), indirNode->ValueSize()))
     {
         MakeSrcContained(indirNode, addr);
     }
@@ -732,7 +734,7 @@ void Lowering::ContainCheckStoreLoc(GenTreeLclVarCommon* storeLoc) const
         }
     }
 
-    const LclVarDsc* varDsc = compiler->lvaGetDesc(storeLoc);
+    const LclVarDsc* varDsc = m_compiler->lvaGetDesc(storeLoc);
 
 #ifdef FEATURE_SIMD
     if (varTypeIsSIMD(storeLoc))
@@ -764,7 +766,7 @@ void Lowering::ContainCheckCast(GenTreeCast* node)
     var_types castToType = node->CastToType();
 
     // PowerPC64LE can contain memory operands for integral casts in certain cases
-    if (compiler->opts.OptimizationEnabled() && !node->gtOverflow() && varTypeIsIntegral(castOp) &&
+    if (m_compiler->opts.OptimizationEnabled() && !node->gtOverflow() && varTypeIsIntegral(castOp) &&
         varTypeIsIntegral(castToType))
     {
         // Most integral casts can be re-expressed as loads, except those that would be changing the sign.
@@ -872,6 +874,7 @@ void Lowering::ContainCheckHWIntrinsic(GenTreeHWIntrinsic* node)
 GenTree* Lowering::LowerHWIntrinsicCndSel(GenTreeHWIntrinsic* cndSelNode)
 {
     _ASSERTE(!"NYI");
+    return nullptr;
 }
 
 //----------------------------------------------------------------------------------------------

@@ -26,78 +26,6 @@ XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
 #include "lower.h"
 
 //------------------------------------------------------------------------
-// getNextConsecutiveRefPosition: Get the next subsequent RefPosition.
-//
-// Arguments:
-//    refPosition   - The RefPosition for which we need to find the next RefPosition.
-//
-// Return Value:
-//    The next RefPosition or nullptr if there is not one.
-//
-RefPosition* LinearScan::getNextConsecutiveRefPosition(RefPosition* refPosition)
-{
-	    _ASSERTE(!"NYI");
-}
-
-//------------------------------------------------------------------------
-// assignConsecutiveRegisters: For subsequent RefPositions, set the register
-//   requirement to be the consecutive register(s) of the register that is assigned to
-//   the firstRefPosition.
-//   If one of the subsequent RefPosition is RefTypeUpperVectorRestore, sets the
-//   registerAssignment to not include any of the consecutive registers that are being
-//   assigned to the RefTypeUse RefPositions.
-//
-// Arguments:
-//    firstRefPosition  - First RefPosition of the series of consecutive registers.
-//    firstRegAssigned  - Register assigned to the first RefPosition.
-//
-//  Note:
-//      This method will set the registerAssignment of subsequent RefPositions with consecutive registers.
-//      Some of the registers could be busy, and they will be spilled. We would end up with busy registers if
-//      we did not find free consecutive registers.
-//
-void LinearScan::assignConsecutiveRegisters(RefPosition* firstRefPosition, regNumber firstRegAssigned)
-{
-	    _ASSERTE(!"NYI");
-}
-
-//------------------------------------------------------------------------
-// canAssignNextConsecutiveRegisters: Starting with `firstRegAssigned`, check if next
-//   consecutive registers are free or are already assigned to the subsequent RefPositions.
-//
-// Arguments:
-//    firstRefPosition  - First RefPosition of the series of consecutive registers.
-//    firstRegAssigned  - Register assigned to the first RefPosition.
-//
-//  Returns:
-//      True if all the consecutive registers starting from `firstRegAssigned` are assignable.
-//      Even if one of them is busy, returns false.
-//
-bool LinearScan::canAssignNextConsecutiveRegisters(RefPosition* firstRefPosition, regNumber firstRegAssigned)
-{
-	    _ASSERTE(!"NYI");
-}
-
-//------------------------------------------------------------------------
-// filterConsecutiveCandidates: Given `candidates`, check if `registersNeeded` consecutive
-//   registers are available in it, and if yes, returns first bit set of every possible series.
-//
-// Arguments:
-//    candidates                - Set of available candidates.
-//    registersNeeded           - Number of consecutive registers needed.
-//    allConsecutiveCandidates  - Mask returned containing all bits set for possible consecutive register candidates.
-//
-//  Returns:
-//      From `candidates`, the mask of series of consecutive registers of `registersNeeded` size with just the first-bit
-//      set.
-//
-SingleTypeRegSet LinearScan::filterConsecutiveCandidates(SingleTypeRegSet  floatCandidates,
-		                                                         unsigned int      registersNeeded,
-									                                                          SingleTypeRegSet* allConsecutiveCandidates)
-{
-	    _ASSERTE(!"NYI");
-}
-//------------------------------------------------------------------------
 // BuildDefForHfaLclFld: Build a def for GT_LCL_FLD accessing an HFA struct parameter,
 //   using ABI passing information to determine the correct register allocation.
 //
@@ -185,55 +113,6 @@ bool LinearScan::BuildDefForHfaLclFld(GenTreeLclFld* lclFld)
 }
 
 
-//------------------------------------------------------------------------
-// filterConsecutiveCandidatesForSpill: Amoung the selected consecutiveCandidates,
-//   check if there are any ranges that would require fewer registers to spill
-//   and returns such mask. The return result would always be a subset of
-//   consecutiveCandidates.
-//
-// Arguments:
-//    consecutiveCandidates   - Consecutive candidates to filter  on.
-//    registersNeeded         - Number of registers needed.
-//
-//  Returns:
-//      Filtered candidates that needs fewer spilling.
-//
-SingleTypeRegSet LinearScan::filterConsecutiveCandidatesForSpill(SingleTypeRegSet consecutiveCandidates,
-		                                                                 unsigned int     registersNeeded)
-{
-	    _ASSERTE(!"NYI");
-}
-
-//------------------------------------------------------------------------
-// getConsecutiveCandidates: Returns the mask of all the consecutive candidates
-//   for given RefPosition. For first RefPosition of a series of RefPositions that needs
-//   consecutive registers, then returns only the mask such that it satisfies the need
-//   of having free consecutive registers. If free consecutive registers are not available
-//   it finds such a series that needs fewer registers spilling.
-//
-// Arguments:
-//    allCandidates   - Register assigned to the first RefPosition.
-//    refPosition     - Number of registers to check.
-//    busyCandidates  - Register mask of free/busy registers.
-//
-//  Returns:
-//      Register mask of free consecutive registers. If there are not enough free registers,
-//      or the free registers are not consecutive, then return RBM_NONE. In that case,
-//      `busyCandidates` will contain the register mask that can be assigned and will include
-//      both free and busy registers.
-//
-//  Notes:
-//      The consecutive registers mask includes just the bits of first registers or
-//      (n - k) registers. For example, if we need 3 consecutive registers and
-//      allCandidates = 0x1C080D0F00000000, the consecutive register mask returned
-//      will be 0x400000300000000.
-//
-SingleTypeRegSet LinearScan::getConsecutiveCandidates(SingleTypeRegSet  allCandidates,
-		                                                      RefPosition*      refPosition,
-								                                                            SingleTypeRegSet* busyCandidates)
-{
-	    _ASSERTE(!"NYI");
-}
 //------------------------------------------------------------------------
 // BuildCast: Set the NodeInfo for a GT_CAST.
 //
@@ -447,13 +326,28 @@ int LinearScan::BuildIndir(GenTreeIndir* indirTree)
 //
 // Arguments:
 //    select - The GT_SELECT node
-//      
+//
 // Return Value:
 //    The number of sources consumed by this node.
 //
 int LinearScan::BuildSelect(GenTreeOp* select)
-{   
-	    _ASSERTE(!"NYI");
+{
+    assert(select->OperIs(GT_SELECT, GT_SELECTCC));
+
+    int srcCount = 0;
+    if (!select->OperIs(GT_SELECTCC))
+    {
+        srcCount += BuildOperandUses(select->AsConditional()->gtCond);
+    }
+
+    srcCount += BuildOperandUses(select->gtOp1);
+    if (select->gtOp2 != nullptr)
+    {
+        srcCount += BuildOperandUses(select->gtOp2);
+    }
+    BuildDef(select);
+
+    return srcCount;
 }
 
 //------------------------------------------------------------------------
@@ -605,14 +499,6 @@ int LinearScan::BuildCall(GenTreeCall* call)
 
     GenTree*         ctrlExpr           = call->gtControlExpr;
     SingleTypeRegSet ctrlExprCandidates = RBM_NONE;
-    if (call->gtCallType == CT_INDIRECT)
-    {
-        // either gtControlExpr != null or gtCallAddr != null.
-        // Both cannot be non-null at the same time.
-        assert(ctrlExpr == nullptr);
-        assert(call->gtCallAddr != nullptr);
-        ctrlExpr = call->gtCallAddr;
-    }
 
     // set reg requirements on call target represented as control sequence.
     if (ctrlExpr != nullptr)
@@ -866,10 +752,10 @@ int LinearScan::BuildNode(GenTree* tree)
 	           break;
 
 	case GT_RETURN:
-            srcCount = BuildReturn(tree);
-            killMask = getKillSetForReturn();
-            BuildKills(tree, killMask);
-            break;
+	           srcCount = BuildReturn(tree);
+	           killMask = getKillSetForReturn(tree);
+	           BuildKills(tree, killMask);
+	           break;
 
 	case GT_PUTARG_REG:
 	           srcCount = BuildPutArgReg(tree->AsUnOp());
@@ -1152,7 +1038,7 @@ int LinearScan::BuildNode(GenTree* tree)
       // separate slot, leaving the quotient temp for genCodeForBinary.
       if (tree->OperIs(GT_MOD))
       {
-          ExceptionSetFlags exceptions = tree->OperExceptions(compiler);
+          ExceptionSetFlags exceptions = tree->OperExceptions(m_compiler);
           if ((exceptions & ExceptionSetFlags::ArithmeticException) != ExceptionSetFlags::None)
           {
               buildInternalIntRegisterDefForNode(tree);
@@ -1201,11 +1087,11 @@ int LinearScan::BuildNode(GenTree* tree)
         	 	 buildInternalIntRegisterDefForNode(tree);
           
         	  // If index needs widening from 32-bit to 64-bit, we may need another temp
-        	 	 if (!tree->AsIndexAddr()->Index()->TypeIs(TYP_I_IMPL) &&
-        	 	     !(isPow2(tree->AsIndexAddr()->GetElemSize) && (tree->AsIndexAddr()->gtElemSize <= 32768)))
-        	 	 {
-        	 	     buildInternalIntRegisterDefForNode(tree);
-        	 	 }
+        	   if (!tree->AsIndexAddr()->Index()->TypeIs(TYP_I_IMPL) &&
+        	       !(isPow2(tree->AsIndexAddr()->GetElemSize()) && (tree->AsIndexAddr()->GetElemSize() <= 32768)))
+        	   {
+        	       buildInternalIntRegisterDefForNode(tree);
+        	   }
           
         	 	 buildInternalRegisterUses();
         	 	 BuildDef(tree);
@@ -1404,7 +1290,7 @@ int LinearScan::BuildLclHeap(GenTree* tree)
 	   if (size->IsCnsIntOrI())
 	   {
 	       assert(size->isContained());
-	       size_t sizeVal = size->AsIntCon()->IconValue;
+	       size_t sizeVal = size->AsIntCon()->IconValue();
 	       if (sizeVal != 0)
 	       {
 	           buildInternalIntRegisterDefForNode(tree); // regCtr (loop counter)
@@ -1467,251 +1353,6 @@ int LinearScan::BuildHWIntrinsic(GenTreeHWIntrinsic* intrinsicTree, int* pDstCou
     return srcCount;
 }
 
-//------------------------------------------------------------------------
-//  BuildConsecutiveRegistersForUse: Build ref position(s) for `treeNode` that has a
-//  requirement of allocating consecutive registers. It will create the RefTypeUse
-//  RefPositions for as many consecutive registers are needed for `treeNode` and in
-//  between, it might contain RefTypeUpperVectorRestore RefPositions.
-//
-//  For the first RefPosition of the series, it sets the `regCount` field equal to
-//  the number of subsequent RefPositions (including the first one) involved for this
-//  treeNode. For the subsequent RefPositions, it sets the `regCount` to 0. For all
-//  the RefPositions created, it sets the `needsConsecutive` flag so it can be used to
-//  identify these RefPositions during allocation.
-//
-//  It also populates a `RefPositionMap` to access the subsequent RefPositions from
-//  a given RefPosition. This was preferred rather than adding a field in RefPosition
-//  for this purpose.
-//
-// Arguments:
-//    treeNode       - The GT_HWINTRINSIC node of interest
-//    rmwNode        - Read-modify-write node.
-//
-// Return Value:
-//    The number of sources consumed by this node.
-//
-int LinearScan::BuildConsecutiveRegistersForUse(GenTree* treeNode, GenTree* rmwNode)
-{
-    int       srcCount     = 0;
-    Interval* rmwInterval  = nullptr;
-    bool      rmwIsLastUse = false;
-    
-    if (rmwNode != nullptr)
-    {
-        if (isCandidateLocalRef(rmwNode))
-        {
-            rmwInterval  = getIntervalForLocalVarNode(rmwNode->AsLclVar());
-            rmwIsLastUse = rmwNode->AsLclVar()->IsLastUse(0);
-        }
-    }
-    
-    if (treeNode->OperIsFieldList())
-    {
-        assert(m_compiler->info.compNeedsConsecutiveRegisters);
-
-        unsigned     regCount    = 0;
-        RefPosition* firstRefPos = nullptr;
-        RefPosition* currRefPos  = nullptr;
-        RefPosition* lastRefPos  = nullptr;
-
-        NextConsecutiveRefPositionsMap* refPositionMap = getNextConsecutiveRefPositionsMap();
-        
-        for (GenTreeFieldList::Use& use : treeNode->AsFieldList()->Uses())
-        {
-            RefPosition*        restoreRefPos = nullptr;
-            RefPositionIterator prevRefPos    = refPositions.backPosition();
-
-            currRefPos = BuildUse(use.GetNode(), RBM_NONE, 0);
-
-            RefPositionIterator tailRefPos = refPositions.backPosition();
-            assert(tailRefPos == currRefPos);
-            prevRefPos++;
-            
-            if (prevRefPos != tailRefPos)
-            {
-                restoreRefPos = prevRefPos;
-                assert(restoreRefPos->refType == RefTypeUpperVectorRestore);
-            }
-
-            currRefPos->needsConsecutive = true;
-            currRefPos->regCount         = 0;
-            
-#if FEATURE_PARTIAL_SIMD_CALLEE_SAVE
-            if (restoreRefPos != nullptr)
-            {
-                restoreRefPos->needsConsecutive = true;
-                restoreRefPos->regCount         = 0;
-                
-                if (firstRefPos == nullptr)
-                {
-                    firstRefPos = currRefPos;
-                }
-                
-                refPositionMap->Set(lastRefPos, restoreRefPos, LinearScan::NextConsecutiveRefPositionsMap::Overwrite);
-                refPositionMap->Set(restoreRefPos, currRefPos, LinearScan::NextConsecutiveRefPositionsMap::Overwrite);
-
-                if (rmwNode != nullptr)
-                {
-                    if ((restoreRefPos->getInterval() != rmwInterval) || (!rmwIsLastUse && !restoreRefPos->lastUse))
-                    {
-                        setDelayFree(restoreRefPos);
-                    }
-                }
-            }
-            else
-#endif // FEATURE_PARTIAL_SIMD_CALLEE_SAVE
-            {
-                if (firstRefPos == nullptr)
-                {
-                    firstRefPos = currRefPos;
-                }
-                refPositionMap->Set(lastRefPos, currRefPos, LinearScan::NextConsecutiveRefPositionsMap::Overwrite);
-            }
-
-            refPositionMap->Set(currRefPos, nullptr);
-
-            lastRefPos = currRefPos;
-            regCount++;
-            
-            if (rmwNode != nullptr)
-            {
-                if ((currRefPos->getInterval() != rmwInterval) || (!rmwIsLastUse && !currRefPos->lastUse))
-                {
-                    setDelayFree(currRefPos);
-                }
-            }
-        }
-
-        firstRefPos->regCount = regCount;
-
-#ifdef DEBUG
-        currRefPos = firstRefPos;
-        while (currRefPos != nullptr)
-        {
-            currRefPos->minRegCandidateCount = regCount;
-            currRefPos                       = getNextConsecutiveRefPosition(currRefPos);
-        }
-#endif
-        srcCount += regCount;
-    }
-    else
-    {
-        RefPositionIterator refPositionMark   = refPositions.backPosition();
-        int                 refPositionsAdded = BuildOperandUses(treeNode);
-
-        if (rmwNode != nullptr)
-        {
-            RefPositionIterator iter = refPositionMark;
-
-            for (iter++; iter != refPositions.end(); iter++)
-            {
-                RefPosition* refPositionAdded = &(*iter);
-
-                if ((refPositionAdded->getInterval() != rmwInterval) || (!rmwIsLastUse && !refPositionAdded->lastUse))
-                {
-                    setDelayFree(refPositionAdded);
-                }
-            }
-        }
-
-        srcCount += refPositionsAdded;
-    }
-
-    return srcCount;
-}
-
-//------------------------------------------------------------------------
-//  BuildConsecutiveRegistersForDef: Build RefTypeDef ref position(s) for
-//  `treeNode` that produces `registerCount` consecutive registers.
-//
-//  For the first RefPosition of the series, it sets the `regCount` field equal to
-//  the total number of RefPositions (including the first one) involved for this
-//  treeNode. For the subsequent RefPositions, it sets the `regCount` to 0. For all
-//  the RefPositions created, it sets the `needsConsecutive` flag so it can be used to
-//  identify these RefPositions during allocation.
-//
-//  It also populates a `RefPositionMap` to access the subsequent RefPositions from
-//  a given RefPosition. This was preferred rather than adding a field in RefPosition
-//  for this purpose.
-//
-// Arguments:
-//    treeNode       - The GT_HWINTRINSIC node of interest
-//    registerCount  - Number of registers the treeNode produces
-//
-void LinearScan::BuildConsecutiveRegistersForDef(GenTree* treeNode, int registerCount)
-{
-    assert(registerCount > 1);
-    assert(m_compiler->info.compNeedsConsecutiveRegisters);
-
-    RefPosition* currRefPos = nullptr;
-    RefPosition* lastRefPos = nullptr;
-
-    NextConsecutiveRefPositionsMap* refPositionMap = getNextConsecutiveRefPositionsMap();
-    
-    for (int fieldIdx = 0; fieldIdx < registerCount; fieldIdx++)
-    {
-        currRefPos                   = BuildDef(treeNode, RBM_NONE, fieldIdx);
-        currRefPos->needsConsecutive = true;
-        currRefPos->regCount         = 0;
-        
-#ifdef DEBUG
-        // Set the minimum register candidates needed for stress to work.
-        currRefPos->minRegCandidateCount = registerCount;
-#endif
-        
-        if (fieldIdx == 0)
-        {
-            // Set `regCount` to actual consecutive registers count for first ref-position.
-            // For others, set 0 so we can identify that this is non-first RefPosition.
-            currRefPos->regCount = registerCount;
-        }
-
-        refPositionMap->Set(lastRefPos, currRefPos, LinearScan::NextConsecutiveRefPositionsMap::Overwrite);
-        refPositionMap->Set(currRefPos, nullptr);
-
-        lastRefPos = currRefPos;
-    }
-}
-
-#ifdef DEBUG
-//------------------------------------------------------------------------
-// isLiveAtConsecutiveRegistersLoc: Check if the refPosition is live at the location
-//    where consecutive registers are needed. This is used during JitStressRegs to
-//    not constrain the register requirements for such refpositions, because a lot
-//    of registers will be busy. For RefTypeUse, it will just see if the nodeLocation
-//    matches with the tracking `consecutiveRegistersLocation`. For Def, it will check
-//    the underlying `GenTree*` to see if the tree that produced it had consecutive
-//    registers requirement.
-//
-//
-// Arguments:
-//    consecutiveRegistersLocation - The most recent location where consecutive
-//     registers were needed.
-//
-// Returns: If the refposition is live at same location which has the requirement of
-//    consecutive registers.
-//
-bool RefPosition::isLiveAtConsecutiveRegistersLoc(LsraLocation consecutiveRegistersLocation)
-{
-	    _ASSERTE(!"NYI");
-}
-#endif // DEBUG
-
-//------------------------------------------------------------------------
-// getLowVectorOperandAndCandidates: Instructions for certain intrinsics operate on low vector registers
-//      depending on the size of the element. The method returns the candidates based on that size and
-//      the operand number of the intrinsics that has the restriction.
-//
-// Arguments:
-//    intrin - Intrinsics
-//    operandNum (out) - The operand number having the low vector register restriction
-//    candidates (out) - The restricted low vector registers
-//
-void LinearScan::getLowVectorOperandAndCandidates(HWIntrinsic intrin, size_t* operandNum, SingleTypeRegSet* candidates)
-{
-	    _ASSERTE(!"NYI");
-}
-
 #endif // FEATURE_HW_INTRINSICS
 
-#endif //TARGET_POWERPC64
+#endif // TARGET_POWERPC64
