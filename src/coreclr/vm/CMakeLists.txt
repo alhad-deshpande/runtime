@@ -994,6 +994,8 @@ elseif(CLR_CMAKE_TARGET_ARCH_POWERPC64)
     set(VM_SOURCES_WKS_ARCH
         ${ARCH_SOURCES_DIR}/jitinterfaceppc64le.cpp
         ${ARCH_SOURCES_DIR}/profiler.cpp
+        ${RUNTIME_DIR}/portable/AllocFast.cpp
+        ./portable/AllocSlow.cpp
         exceptionhandling.cpp
         gcinfodecoder.cpp
     )

@@ -891,4 +891,15 @@ void Lowering::StoreFFRValue(GenTreeHWIntrinsic* node)
 
 #endif // FEATURE_HW_INTRINSICS
 
+//------------------------------------------------------------------------
+// ContainCheckNonLocalJmp:
+//   No-op for PPC64LE.
+//
+// Arguments:
+//    node - The GT_NONLOCAL_JMP node.
+//
+void Lowering::ContainCheckNonLocalJmp(GenTreeUnOp* node)
+{
+}
+
 #endif //TARGET_POWERPC64

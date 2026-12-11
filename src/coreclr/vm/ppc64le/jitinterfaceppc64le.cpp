@@ -36,6 +36,12 @@ static void UpdateWriteBarrierState(bool skipEphemeralCheck)
 
 }
 
+void InitJITWriteBarrierHelpers()
+{
+    STANDARD_VM_CONTRACT;
+
+    UpdateWriteBarrierState(GCHeapUtilities::IsServerHeap());
+}
 
 void FlushWriteBarrierInstructionCache()
 {

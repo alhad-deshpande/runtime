@@ -58,6 +58,8 @@ LOCAL_LABEL(NotInHeap):
 	// Record the return address for the hardware-exception unwind (see JIT_WriteBarrier).
 	mflr %r12
 	std %r12, -8(%r1)
+	.global C_FUNC(RhpCheckedAssignRefAVLocation)
+C_FUNC(RhpCheckedAssignRefAVLocation):
 	std %r4, 0(%r3)
 	addi %r3, %r3, 8
 	blr
@@ -98,6 +100,8 @@ LOCAL_LABEL(JIT_WriteBarrier_LocalEntry):
 	hwsync
 
 	// Store the value
+	.global C_FUNC(RhpAssignRefAVLocation)
+C_FUNC(RhpAssignRefAVLocation):
 	std %r4, 0(%r3)
 
 	// Make the reference store visible before any write watch / card table
@@ -385,3 +389,11 @@ LEAF_ENTRY  JIT_WriteBarrier_Callable, _TEXT
 	// Jump to local entry, skipping JIT_WriteBarrier's redundant TOC-setup.
 	b LOCAL_LABEL(JIT_WriteBarrier_LocalEntry)
 LEAF_END JIT_WriteBarrier_Callable, _TEXT
+
+LEAF_ENTRY RhpAssignRef, _TEXT
+	b C_FUNC(JIT_WriteBarrier)
+LEAF_END RhpAssignRef, _TEXT
+
+LEAF_ENTRY RhpCheckedAssignRef, _TEXT
+	b C_FUNC(JIT_CheckedWriteBarrier)
+LEAF_END RhpCheckedAssignRef, _TEXT

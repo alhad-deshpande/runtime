@@ -5,3 +5,11 @@
 
 #include "asmconstants.h"
 #include "unixasmmacros.inc"
+
+.macro TAILCALL_GC_POLL_RARE
+	addis %r12, %r2, g_pPollGC@toc@ha
+	ld    %r12, g_pPollGC@toc@l(%r12)
+	ld    %r12, 0(%r12)
+	mtctr %r12
+	bctr
+.endm

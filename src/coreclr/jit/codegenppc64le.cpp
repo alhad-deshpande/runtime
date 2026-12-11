@@ -7343,4 +7343,15 @@ void CodeGen::genCallFinally(BasicBlock* block)
         GetEmitter()->emitEnableGC();
     }
 }
+
+//------------------------------------------------------------------------
+// genOSRHandleTier0CalleeSavedRegistersAndFrame:
+//   Not called for PPC64LE without OSR support yet.
+//
+void CodeGen::genOSRHandleTier0CalleeSavedRegistersAndFrame()
+{
+    assert(!m_compiler->opts.IsOSR());
+    unreached();
+}
+
 #endif // TARGET_POWERPC64

@@ -87,6 +87,8 @@ elseif (CLR_CMAKE_TARGET_ARCH_LOONGARCH64)
   create_gcinfo_lib(TARGET gcinfo_unix_loongarch64 OS unix ARCH loongarch64)
 elseif (CLR_CMAKE_TARGET_ARCH_RISCV64)
   create_gcinfo_lib(TARGET gcinfo_unix_riscv64 OS unix ARCH riscv64)
+elseif (CLR_CMAKE_TARGET_ARCH_POWERPC64)
+  create_gcinfo_lib(TARGET gcinfo_unix_ppc64le OS unix ARCH ppc64le)
 endif()
 
 # Hosts without the .NET SDK cannot build cross-target GC-info libraries.
@@ -115,9 +117,5 @@ endif (NOT CLR_CMAKE_TARGET_ARCH_RISCV64)
 if (CLR_CMAKE_TARGET_ARCH_WASMARCH)
   create_gcinfo_lib(TARGET gcinfo_universal_wasm OS universal ARCH wasm)
 endif (CLR_CMAKE_TARGET_ARCH_WASMARCH)
-
-if (CLR_CMAKE_TARGET_ARCH_POWERPC64)
-  create_gcinfo_lib(TARGET gcinfo_unix_ppc64le OS unix ARCH ppc64le)
-endif (CLR_CMAKE_TARGET_ARCH_POWERPC64)
 
 endif()
