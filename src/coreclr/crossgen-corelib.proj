@@ -1,5 +1,13 @@
 <Project Sdk="Microsoft.Build.NoTargets">
 
+  <PropertyGroup>
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <!-- Disable crossgen on NetBSD, illumos, Solaris and Haiku for now. This can be revisited when we have full support. -->
+    <PublishReadyToRun Condition="'$(TargetOS)' == 'netbsd' or '$(TargetOS)' == 'illumos' or '$(TargetOS)' == 'solaris' or '$(TargetOS)' == 'haiku'">false</PublishReadyToRun>
+    <!-- crossgen2 has no ppc64le (ReadyToRun) target; ship the IL System.Private.CoreLib instead. -->
+    <PublishReadyToRun Condition="'$(TargetArchitecture)' == 'ppc64le'">false</PublishReadyToRun>
+  </PropertyGroup>
+
   <Import Project="$(WasmPInvokeModulesPropsPath)"
           Condition="'$(TargetArchitecture)' == 'wasm'" />
 
@@ -11,7 +19,7 @@
                       Targets="Build"
                       AdditionalProperties="$(ClrRuntimeBuildSubsets);$(TargetCxxLibraryProperties)"
                       Condition="'$(ClrRuntimeBuildSubsets)' != ''" />
-    <ProjectReference Include="$(CoreClrProjectRoot)/tools/aot/crossgen2/crossgen2_inbuild.csproj" OutputItemType="Crossgen2Files" />
+    <ProjectReference Include="$(CoreClrProjectRoot)/tools/aot/crossgen2/crossgen2_inbuild.csproj" OutputItemType="Crossgen2Files" Condition="'$(PublishReadyToRun)' == 'true'" />
     <ProjectReference Include="$(CoreClrProjectRoot)merge-mibc.proj"
                       GlobalPropertiesToRemove="RuntimeIdentifier;TargetFramework"
                       OutputItemType="MergedMibcFile"
@@ -42,13 +50,6 @@
 
   <PropertyGroup>
     <CrossgenTargetName>InvokeCrossgen2</CrossgenTargetName>
-
-    <PublishReadyToRun>true</PublishReadyToRun>
-    <!-- Disable crossgen on NetBSD, illumos, Solaris and Haiku for now. This can be revisited when we have full support. -->
-    <PublishReadyToRun Condition="'$(TargetOS)' == 'netbsd' or '$(TargetOS)' == 'illumos' or '$(TargetOS)' == 'solaris' or '$(TargetOS)' == 'haiku'">false</PublishReadyToRun>
-    <!-- crossgen2 has no ppc64le (ReadyToRun) target; ship the IL System.Private.CoreLib instead. -->
-    <PublishReadyToRun Condition="'$(TargetArchitecture)' == 'ppc64le'">false</PublishReadyToRun>
-
     <CrossgenTargetName Condition="!$(PublishReadyToRun)">CopyILCoreLib</CrossgenTargetName>
 
     <BuildPdb>false</BuildPdb>
