@@ -4,9 +4,13 @@
 #include "AsmMacros_Shared.h"
 
 LEAF_ENTRY RhpGcPoll, _TEXT
+	// ELFv2 ABI: called from JIT'd code with r12 = function address; establish our TOC.
+	addis %r2, %r12, (.TOC.-RhpGcPoll)@ha
+	addi  %r2, %r2,  (.TOC.-RhpGcPoll)@l
+	// g_TrapReturningThreads is an int32 variable: @toc@ha/@toc@l address the variable itself,
+	// so load its value directly (a pointer-sized ld here would read the value, not an address).
 	addis %r12, %r2, g_TrapReturningThreads@toc@ha
-	ld    %r12, g_TrapReturningThreads@toc@l(%r12)
-	lwz   %r12, 0(%r12)
+	lwz   %r12, g_TrapReturningThreads@toc@l(%r12)
 	cmpwi %r12, 0
 	bne   LOCAL_LABEL(RhpGcPoll_RarePath)
 	blr

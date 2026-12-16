@@ -874,14 +874,7 @@ void CodeGen::genCodeForTreeNode(GenTree* treeNode)
 	    break;
 
 	case GT_CATCH_ARG:
-
-	           noway_assert(handlerGetsXcptnObj(m_compiler->compCurBB->GetCatchType()));
-
-	           /* Catch arguments get passed in a register. genCodeForBBlist()
-	              would have marked it as holding a GC object, but not used. */
-
-	           noway_assert(gcInfo.gcRegGCrefSetCur & RBM_EXCEPTION_OBJECT);
-	           genConsumeReg(treeNode);
+	           genCodeForCatchArg(treeNode);
 	           break;
 
 	case GT_JMPTABLE:
@@ -6073,6 +6066,7 @@ void CodeGen::genAllocLclFrame(unsigned frameSize, regNumber initReg, bool* pIni
         regMaskTP availMask = RBM_ALLINT & (regSet.rsGetModifiedRegsMask() | ~RBM_INT_CALLEE_SAVED);
         availMask &= ~maskArgRegsLiveIn;   // Remove all of the incoming argument registers as they are currently live
         availMask &= ~genRegMask(initReg); // Remove the pre-calculated initReg
+        availMask &= ~(RBM_R0 | RBM_R2);   // r0 is the probe scratch (and reads as 0 as a base); r2 is the TOC pointer
 
         regNumber rOffset = initReg;
         regNumber rLimit;
@@ -6108,9 +6102,9 @@ void CodeGen::genAllocLclFrame(unsigned frameSize, regNumber initReg, bool* pIni
         // cmpd rLimit, rOffset
         GetEmitter()->emitIns_R_R(INS_cmpd, EA_PTRSIZE, rLimit, rOffset);
         // ble loop (branch if less than or equal)
-        // Branch back 4 instructions to create the probing loop
-        // The -4 means: branch back to the lwz instruction (4 instructions ago: lwz, addi, cmpd, ble)
-        GetEmitter()->emitIns_J(INS_ble, NULL, -4);
+        // The count is relative to the branch instruction itself, so -3 targets the lwz
+        // (lwz, addi, cmpd are the three instructions before the ble).
+        GetEmitter()->emitIns_J(INS_ble, NULL, -3);
 
         *pInitRegZeroed = false; // The initReg does not contain zero
 
@@ -6264,24 +6258,18 @@ void CodeGen::genIntToFloatCast(GenTree* treeNode)
 //    SC_IG_BUFFER_NUM_LARGE_DESCS buffers the prolog IG).  This mirrors the RISC-V64 and
 //    LoongArch64 implementations.
 //
-//    We use 'add rAddr, rAddr, rStep' (register add) rather than 'addi rAddr, rAddr, 16'
-//    because the PPC64LE emitter's addi path for non-small constants has a pre-existing
-//    limitation that can mis-encode instructions.  The only addi with a small constant is
-//    'addi rCnt, rCnt, -1' (−1 is in the 1-bit small range [−1, 0]).
-//
 //    Loop shape (2 stores per iteration, 6 instructions total):
 //      li   initReg, 0            ; zero source  (stays zero throughout)
 //      li   rAddr, curOffset      ; start offset
 //      add  rAddr, FP, rAddr      ; rAddr = FP + curOffset
 //      li   rCnt,  uCntSlots/2   ; trip count
-//      li   rStep, 16            ; step size (2 * 8 bytes)
 //    loop:
 //      std  initReg, 0(rAddr)    ; store zero
 //      std  initReg, 8(rAddr)    ; store zero
-//      add  rAddr, rAddr, rStep  ; advance pointer by 16
+//      addi rAddr, rAddr, 16     ; advance pointer by 16
 //      addi rCnt,  rCnt,  -1    ; decrement counter
 //      cmpdi rCnt, 0             ; compare with 0
-//      bne  loop                 ; branches back -6 instructions
+//      bne  loop                 ; branches back 5 instructions (relative to the bne)
 //
 void CodeGen::genZeroInitFrameUsingBlockInit(int untrLclHi, int untrLclLo, regNumber initReg, bool* pInitRegZeroed)
 {
@@ -6319,21 +6307,19 @@ void CodeGen::genZeroInitFrameUsingBlockInit(int untrLclHi, int untrLclLo, regNu
 
     if (uCntSlots >= kLoopThreshold)
     {
-        // We need three scratch registers (rAddr, rCnt, rStep), all distinct from initReg.
+        // We need two scratch registers (rAddr, rCnt), both distinct from initReg.
         // Pick them from the volatile (callee-trash + modified callee-saved) integer registers,
         // excluding live incoming argument registers, initReg, and REG_R0.
         //
         // REG_R0 must not be used as rAddr: on PowerPC, rA=R0 in D-form / DS-form
         // load/store instructions means "use 0 as the base address", not the register value.
         //
-        // We use a pre-loaded rStep register (value = 2*REGSIZE_BYTES = 16) and advance rAddr
-        // via "add rAddr, rAddr, rStep" rather than "addi rAddr, rAddr, 16".  This avoids a
-        // pre-existing emitter limitation where addi with a constant outside the 1-bit small
-        // constant range [-1, 0] may be mis-encoded for non-jump instrDescCns descriptors.
-        regMaskTP availMask = regSet.rsGetModifiedRegsMask() | RBM_INT_CALLEE_TRASH;
+        // rsGetModifiedRegsMask() covers float registers too; only integer registers are usable here.
+        regMaskTP availMask = RBM_ALLINT & (regSet.rsGetModifiedRegsMask() | RBM_INT_CALLEE_TRASH);
         availMask &= ~calleeRegArgMaskLiveIn;
         availMask &= ~genRegMask(initReg);
         availMask &= ~RBM_R0; // R0 cannot be used as a base register in D/DS-form stores
+        availMask &= ~RBM_R2; // R2 is the TOC pointer and must be preserved across the prolog
 
         noway_assert(availMask != RBM_NONE);
         regMaskTP addrMask = genFindLowestBit(availMask);
@@ -6345,10 +6331,6 @@ void CodeGen::genZeroInitFrameUsingBlockInit(int untrLclHi, int untrLclLo, regNu
         regNumber rCnt    = genRegNumFromMask(cntMask);
         availMask &= ~cntMask;
 
-        noway_assert(availMask != RBM_NONE);
-        regMaskTP stepMask = genFindLowestBit(availMask);
-        regNumber rStep    = genRegNumFromMask(stepMask);
-
         // rAddr = FP + curOffset  (start address of the region to zero)
         instGen_Set_Reg_To_Imm(EA_PTRSIZE, rAddr, (ssize_t)curOffset);
         emit->emitIns_R_R_R(INS_add, EA_PTRSIZE, rAddr, fpReg, rAddr);
@@ -6356,18 +6338,14 @@ void CodeGen::genZeroInitFrameUsingBlockInit(int untrLclHi, int untrLclLo, regNu
         // rCnt = number of 16-byte pairs to store (loop trip count)
         instGen_Set_Reg_To_Imm(EA_PTRSIZE, rCnt, (ssize_t)(uCntSlots / 2));
 
-        // rStep = 16  (bytes advanced per iteration; loaded via instGen_Set_Reg_To_Imm
-        // which uses INS_li and avoids the addi large-constant emitter limitation)
-        instGen_Set_Reg_To_Imm(EA_PTRSIZE, rStep, (ssize_t)(2 * REGSIZE_BYTES));
-
-        // Loop body: exactly 6 instructions — backward branch count is -6.
+        // Loop body: 6 instructions including the bne; the count is relative to the bne, so -5.
         //   initReg stays 0; rAddr and rCnt are modified each iteration.
         emit->emitIns_R_R_I(INS_std,   EA_8BYTE,   initReg, rAddr, 0);  // store zero
         emit->emitIns_R_R_I(INS_std,   EA_8BYTE,   initReg, rAddr, 8);  // store zero
-        emit->emitIns_R_R_R(INS_add,   EA_PTRSIZE, rAddr,   rAddr, rStep); // advance ptr
+        emit->emitIns_R_R_I(INS_addi,  EA_PTRSIZE, rAddr,   rAddr, 2 * REGSIZE_BYTES); // advance ptr
         emit->emitIns_R_R_I(INS_addi,  EA_PTRSIZE, rCnt,    rCnt,  -1); // decrement (-1 fits in small cns)
         emit->emitIns_R_I(  INS_cmpdi, EA_PTRSIZE, rCnt,    0);          // compare with 0
-        emit->emitIns_J(    INS_bne,   nullptr,    -6);                   // branch back to first std
+        emit->emitIns_J(    INS_bne,   nullptr,    -5);                   // branch back to first std (count is relative to the bne itself)
 
         // Handle the odd trailing slot (if uCntSlots is odd).
         unsigned remainSlots = (uCntSlots & 1u);

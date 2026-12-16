@@ -7,9 +7,10 @@
 #include "unixasmmacros.inc"
 
 .macro TAILCALL_GC_POLL_RARE
+	// g_pPollGC holds the code address to branch to; @toc@ha/@toc@l address the variable itself,
+	// so a single ld yields the target (r12 = target, as ELFv2 requires for the callee's TOC setup).
 	addis %r12, %r2, g_pPollGC@toc@ha
 	ld    %r12, g_pPollGC@toc@l(%r12)
-	ld    %r12, 0(%r12)
 	mtctr %r12
 	bctr
 .endm

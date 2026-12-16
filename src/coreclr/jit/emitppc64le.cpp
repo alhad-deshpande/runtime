@@ -2179,7 +2179,9 @@ bool emitter::emitInsIsLoadOrStore(instruction ins)
 void emitter::emitSetShortJump(instrDescJmp* id)
 {
     // All PPC64LE branch instructions are fixed 4 bytes; there is no short/long distinction.
-    // Nothing to do — idjShort is irrelevant for PPC64LE's custom emitJumpDistBind.
+    // This is only called for jumps that branch back a fixed instruction count (prolog loops).
+    // Such jumps are placed on emitFixedSizeJumpList (prolog/epilog IGs), which asserts idjShort.
+    id->idjShort = true;
 }
 
 void emitter::emitInsLoadStoreOp(instruction ins, emitAttr attr, regNumber dataReg, GenTreeIndir* indir)
@@ -2704,10 +2706,9 @@ size_t emitter::emitOutputInstr(insGroup* ig, instrDesc* id, BYTE** dp)
                 }
                 else
                 {
-                    // Normal case: jump table data at emitTotalCodeSize + dataOffs
-                    // The data section is aligned to TARGET_POINTER_SIZE by the runtime
-                    size_t alignedCodeSize = AlignUp(emitTotalCodeSize, TARGET_POINTER_SIZE);
-                    targetOffset = alignedCodeSize + dataOffs;
+                    // Normal case: ask the emitter for the address the EE actually allocated for
+                    // this data chunk (each chunk is placed at AlignUp(offset, chunk.alignment)).
+                    targetOffset = emitDataOffsetToPtr(dataOffs) - emitCodeBlock;
                 }
                 
                 // Calculate offset from bcl PC to target
@@ -2815,10 +2816,9 @@ size_t emitter::emitOutputInstr(insGroup* ig, instrDesc* id, BYTE** dp)
                 }
                 else
                 {
-                    // Normal case: jump table data at emitTotalCodeSize + dataOffs
-                    // The data section is aligned to TARGET_POINTER_SIZE by the runtime
-                    size_t alignedCodeSize = AlignUp(emitTotalCodeSize, TARGET_POINTER_SIZE);
-                    targetOffset = alignedCodeSize + dataOffs;
+                    // Normal case: ask the emitter for the address the EE actually allocated for
+                    // this data chunk (each chunk is placed at AlignUp(offset, chunk.alignment)).
+                    targetOffset = emitDataOffsetToPtr(dataOffs) - emitCodeBlock;
                 }
                 
                 // Calculate offset from bcl PC to target
@@ -3876,7 +3876,16 @@ void emitter::emitJumpDistBind()
 #endif
 
     instrDescJmp* jmp;
-    
+
+    // Jumps in prolog/epilog IGs are on emitFixedSizeJumpList rather than emitJumpList.
+    // They are always backward branches by a fixed instruction count (see emitIns_J with a null
+    // target), so the byte distance is known without any IG offsets.
+    for (jmp = emitFixedSizeJumpList; jmp; jmp = jmp->idjNext)
+    {
+        assert(jmp->idIsBound());
+        jmp->idjOffs = (unsigned)(jmp->idAddr()->iiaGetInstrCount() * 4);
+    }
+
     // Walk through all jump instructions
     for (jmp = emitJumpList; jmp; jmp = jmp->idjNext)
     {
