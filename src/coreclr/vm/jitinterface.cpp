@@ -13133,7 +13133,24 @@ static CorJitResult invokeCompileMethod(EECodeGenManager *jitMgr,
         jitFlags->Clear(CORJIT_FLAGS::CORJIT_FLAG_ALT_JIT);
     }
 #endif // defined(ALLOW_SXS_JIT)
+#if defined(TARGET_POWERPC64)
+    MethodDesc* ftnDesc = GetMethod(methodInfo->ftn);
+    const char* ftnName = ftnDesc->GetName();
+    LPCUTF8 ftnClassNamespace = NULL;
+    LPCUTF8 ftnClassName = ftnDesc->GetMethodTable()->GetFullyQualifiedNameInfo(&ftnClassNamespace);
 
+    char filename[64];
+    time_t now = time(nullptr);
+    strftime(filename, sizeof(filename), "./log-%d-%m-%y_%H-%M.log", localtime(&now));
+
+    FILE* fp = fopen(filename, "a");
+
+    if (fp != nullptr)
+    {
+        fprintf(fp, "Jitting -> %s:%s\n", ftnClassName != NULL ? ftnClassName : "<unknown>", ftnName);
+        fclose(fp);
+    }
+#endif
     // CORJIT_SKIPPED also evaluates as "FAILED"
     if (FAILED(ret))
     {

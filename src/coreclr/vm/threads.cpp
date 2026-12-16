@@ -1145,12 +1145,15 @@ static void EnumerateCopiedWriteBarriers(TAction action)
         // The configured helper target identifies the executable copy; the assembly end label
         // provides the exact size without inspecting the copied instructions.
         PCODE writeBarrier = VolatileLoad(&hlpDynamicFuncTable[DYNAMIC_CORINFO_HELP_ASSIGN_REF].pfnHelper);
-        ReportCopiedWriteBarrier(
-            action,
-            writeBarrier,
-            (BYTE*)JIT_WriteBarrier_End - (BYTE*)JIT_WriteBarrier,
-            "WriteBarrier",
-            W("WriteBarrier"));
+        if (IsIPInWriteBarrierCodeCopy(writeBarrier))
+        {
+            ReportCopiedWriteBarrier(
+                action,
+                writeBarrier,
+                (BYTE*)JIT_WriteBarrier_End - (BYTE*)JIT_WriteBarrier,
+                "WriteBarrier",
+                W("WriteBarrier"));
+        }
 
 #if defined(TARGET_ARM64) || defined(TARGET_ARM) || defined(TARGET_LOONGARCH64) || defined(TARGET_RISCV64)
         PCODE checkedWriteBarrier = VolatileLoad(&hlpDynamicFuncTable[DYNAMIC_CORINFO_HELP_CHECKED_ASSIGN_REF].pfnHelper);
