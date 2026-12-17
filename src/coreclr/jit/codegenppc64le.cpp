@@ -3907,9 +3907,9 @@ void CodeGen::genCodeForLclFld(GenTreeLclFld* tree)
         for (unsigned i = 0; i < abiInfo.NumSegments; i++)
         {
             const ABIPassingSegment& segment = abiInfo.Segment(i);
-            if (segment.Offset == offs && segment.Size == fieldSize)
+            if (segment.IsPassedInRegister())
             {
-                if (segment.IsPassedInRegister())
+                if (segment.Offset == offs && segment.Size == fieldSize)
                 {
                     if (!varDsc->lvDoNotEnregister)
                     {
@@ -3925,10 +3925,14 @@ void CodeGen::genCodeForLclFld(GenTreeLclFld* tree)
                     // Break out of the loop so we fall through to the normal emitIns_R_S load.
                     break;
                 }
-                else
+            }
+            else
+            {
+                // Stack segment covers the entire stack-spilled remainder [segment.Offset, segment.Offset + segment.Size)
+                if (offs >= segment.Offset && (offs + fieldSize) <= (segment.Offset + segment.Size))
                 {
                     // Field was passed on the caller's stack - load from caller's stack frame.
-                    int stackOffset = segment.GetStackOffset();
+                    int stackOffset = segment.GetStackOffset() + (offs - segment.Offset);
 
                     if (m_compiler->compLocallocUsed)
                     {

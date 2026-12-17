@@ -87,9 +87,9 @@ bool LinearScan::BuildDefForHfaLclFld(GenTreeLclFld* lclFld)
     for (unsigned i = 0; i < abiInfo.NumSegments; i++)
     {
         const ABIPassingSegment& segment = abiInfo.Segment(i);
-        if (segment.Offset == fieldOffset && segment.Size == fieldSize)
+        if (segment.IsPassedInRegister())
         {
-            if (segment.IsPassedInRegister())
+            if (segment.Offset == fieldOffset && segment.Size == fieldSize)
             {
                 // Field is passed in a register - use fixed register allocation
                 regNumber reg = segment.GetRegister();
@@ -97,15 +97,19 @@ bool LinearScan::BuildDefForHfaLclFld(GenTreeLclFld* lclFld)
                 BuildDef(lclFld, regMask);
                 JITDUMP("[PPC64LE LSRA] LCL_FLD V%02u+%u: HFA field in fixed register %s\n",
                        varNum, fieldOffset, getRegName(reg));
+                return true;
             }
-            else
+        }
+        else
+        {
+            if (fieldOffset >= segment.Offset && (fieldOffset + fieldSize) <= (segment.Offset + segment.Size))
             {
                 // Field is on stack - use normal allocation
                 BuildDef(lclFld);
                 JITDUMP("[PPC64LE LSRA] LCL_FLD V%02u+%u: HFA field on stack at offset %u\n",
-                       varNum, fieldOffset, segment.GetStackOffset());
+                       varNum, fieldOffset, segment.GetStackOffset() + (fieldOffset - segment.Offset));
+                return true;
             }
-            return true;
         }
     }
     
