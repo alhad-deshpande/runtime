@@ -10489,9 +10489,24 @@ void SoftwareExceptionFrame::UpdateContextFromTransitionBlock(TransitionBlock *p
     ENUM_CALLEE_SAVED_REGISTERS();
 #undef CALLEE_SAVED_REGISTER
 
-    m_Context.R1 = (UINT_PTR)(pTransitionBlock + 1);
-    m_Context.Nip = pTransitionBlock->m_ReturnAddress;
-    m_ReturnAddress = pTransitionBlock->m_ReturnAddress;
+    // The stub saves LR into the caller's LR save slot (16(caller_sp)) before allocating its frame.
+    // TransitionBlock::m_ReturnAddress (16(new_sp)) is overwritten by the first callee's prolog,
+    // so read the return address from the caller's slot, as Frame::GetReturnAddressPtr_Impl does.
+    TADDR callerSP = (TADDR)(pTransitionBlock + 1);
+    TADDR returnAddress = *(TADDR*)(callerSP + 16);
+
+    // The stub also saves the managed caller's TOC pointer (r2) at 24(caller_sp) before allocating its frame.
+    m_Context.R2 = *(TADDR*)(callerSP + 24);
+
+    // r13 is the thread pointer. It is not part of the TransitionBlock, but it is restored from the
+    // context when execution resumes after a catch, so it must hold the current thread's value.
+    UINT_PTR threadPointer;
+    __asm__ volatile("mr %0, 13" : "=r"(threadPointer));
+    m_Context.R13 = threadPointer;
+
+    m_Context.R1 = (UINT_PTR)callerSP;
+    m_Context.Nip = returnAddress;
+    m_ReturnAddress = returnAddress;
 }
 
 #endif // TARGET_X86
