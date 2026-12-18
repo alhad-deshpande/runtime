@@ -7,8 +7,10 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <PublishTrimmed Condition="'$(SelfContained)' != 'false'">true</PublishTrimmed>
     <PublishAot Condition="'$(UseNativeAotForComponents)' == 'true'">true</PublishAot>
-    <PublishSingleFile Condition="'$(UseNativeAotForComponents)' != 'true' And '$(SelfContained)' != 'false'">true</PublishSingleFile>
-    <UseAppHost Condition="'$(PublishSingleFile)' == 'true'">true</UseAppHost>
+    <!-- The SDK single-file bundler does not support the ppc64le RID. -->
+    <PublishSingleFile Condition="'$(UseNativeAotForComponents)' != 'true' And '$(SelfContained)' != 'false' And !$(RuntimeIdentifier.EndsWith('-ppc64le'))">true</PublishSingleFile>
+    <!-- Self-contained apps require the apphost; src/tests/Directory.Build.props defaults UseAppHost to false. -->
+    <UseAppHost Condition="'$(PublishSingleFile)' == 'true' Or '$(SelfContained)' != 'false'">true</UseAppHost>
     <SuppressTrimAnalysisWarnings>false</SuppressTrimAnalysisWarnings>
   </PropertyGroup>
 
