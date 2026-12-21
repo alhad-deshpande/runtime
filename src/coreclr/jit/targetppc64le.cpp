@@ -116,6 +116,14 @@ ABIPassingInformation Ppc64leClassifier::Classify(Compiler*    comp,
                                                   ClassLayout* structLayout,
                                                   WellKnownArg wellKnownParam)
 {
+    if (wellKnownParam == WellKnownArg::SecretStubParam)
+    {
+        // The secret stub argument is passed in a fixed register (r11) and does not
+        // consume an argument slot.
+        return ABIPassingInformation::FromSegmentByValue(comp, ABIPassingSegment::InRegister(REG_SECRET_STUB_PARAM, 0,
+                                                                                             TARGET_POINTER_SIZE));
+    }
+
     // PPC64LE ELFv2 ABI: Stack offset = 32 + (m_numTotalSlots * 8)
     // - 32 bytes: mandatory header
     // - m_numTotalSlots: cumulative count of 8-byte slots consumed by all previous arguments
