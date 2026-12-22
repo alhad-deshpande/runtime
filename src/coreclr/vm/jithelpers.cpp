@@ -1503,7 +1503,13 @@ extern "C" PCODE JIT_PatchpointWorkerWorkerWithPolicy(TransitionBlock * pTransit
     STATIC_CONTRACT_GC_TRIGGERS;
     STATIC_CONTRACT_MODE_COOPERATIVE;
 
+#if defined(TARGET_POWERPC64)
+    // On ppc64le the helper stub saves LR in the caller's LR save slot (16(caller_sp)) before allocating its frame;
+    // TransitionBlock::m_ReturnAddress is overwritten by the callee's prolog (see Frame::GetReturnAddressPtr_Impl).
+    PTR_PCODE pReturnAddress = (PTR_PCODE)(((BYTE*)(pTransitionBlock + 1)) + 16);
+#else
     PTR_PCODE pReturnAddress = (PTR_PCODE)(((BYTE*)pTransitionBlock) + TransitionBlock::GetOffsetOfReturnAddress());
+#endif
     PCODE ip = *pReturnAddress;
     int* counter = *(int**)GetFirstArgumentRegisterValuePtr(pTransitionBlock);
     int ilOffset = *(int*)GetSecondArgumentRegisterValuePtr(pTransitionBlock);
@@ -1556,8 +1562,8 @@ extern "C" PCODE JIT_PatchpointWorkerWorkerWithPolicy(TransitionBlock * pTransit
         // jalr x0, xN, 0 = 4 bytes
         osrMethodCode = ip + 4;
 #elif defined(TARGET_POWERPC64)
-        // bctr = 4 bytes
-        osrMethodCode = ip + 4;
+        // The helper call returns to: ld r2,24(r1); mr r12,r3; mtctr r12; bctr = 4 instructions = 16 bytes
+        osrMethodCode = ip + 16;
 #else
 #error "Unsupported platform for patchpoint skip address"
 #endif
