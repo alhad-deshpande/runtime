@@ -766,6 +766,18 @@ void CodeGen::genCodeForTreeNode(GenTree* treeNode)
             // Do nothing; these nodes are simply markers for debug info.
             break;
 
+	case GT_RECORD_ASYNC_RESUME:
+    	    genRecordAsyncResume(treeNode->AsVal());
+    	    break;
+
+        case GT_ASYNC_RESUME_INFO:
+            genAsyncResumeInfo(treeNode->AsVal());
+            break;
+
+        case GT_RETURN_SUSPEND:
+            genReturnSuspend(treeNode->AsUnOp());
+            break;
+
 	case GT_NO_OP:
             instGen(INS_nop);
             break;
@@ -876,6 +888,10 @@ void CodeGen::genCodeForTreeNode(GenTree* treeNode)
 	case GT_CATCH_ARG:
 	           genCodeForCatchArg(treeNode);
 	           break;
+
+	case GT_ASYNC_CONTINUATION:
+            genCodeForAsyncContinuation(treeNode);
+            break;
 
 	case GT_JMPTABLE:
 	    genJumpTable(treeNode);
@@ -3494,6 +3510,38 @@ void CodeGen::genJumpTable(GenTree* treeNode)
     // targetReg = targetReg + tmpReg = (PC + offset_low) + offset_high
     GetEmitter()->emitIns_R_R_R(INS_add, EA_PTRSIZE, targetReg, targetReg, tmpReg);
     
+    genProduceReg(treeNode);
+}
+
+//------------------------------------------------------------------------
+// genAsyncResumeInfo: emits address of async resume info for a specific state
+//
+// Arguments:
+//    treeNode - the GT_ASYNC_RESUME_INFO node
+//
+// Notes:
+//    Uses the same PC-relative sequence as genJumpTable: bcl/mflr captures the PC,
+//    lis/addi are patched by the emitter with the PC-to-data offset.
+//
+void CodeGen::genAsyncResumeInfo(GenTreeVal* treeNode)
+{
+    CORINFO_FIELD_HANDLE fldHnd   = genEmitAsyncResumeInfo((unsigned)treeNode->gtVal1);
+    regNumber            targetReg = treeNode->GetRegNum();
+    regNumber            tmpReg    = REG_R0;
+
+    // Get current PC using bcl/mflr technique
+    GetEmitter()->emitIns(INS_bcl);
+    GetEmitter()->emitIns_R(INS_mflr, EA_PTRSIZE, targetReg);
+
+    // lis tmpReg, offset@ha
+    GetEmitter()->emitIns_R_C(INS_lis, EA_PTRSIZE, tmpReg, fldHnd, 0);
+
+    // addi targetReg, targetReg, offset@l
+    GetEmitter()->emitIns_R_R_C(INS_addi, EA_PTRSIZE, targetReg, targetReg, fldHnd, 0);
+
+    // targetReg = targetReg + tmpReg
+    GetEmitter()->emitIns_R_R_R(INS_add, EA_PTRSIZE, targetReg, targetReg, tmpReg);
+
     genProduceReg(treeNode);
 }
 
