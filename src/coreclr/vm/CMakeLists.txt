@@ -831,6 +831,7 @@ else()
         )
     elseif(CLR_CMAKE_TARGET_ARCH_POWERPC64)
         set(VM_SOURCES_WKS_ARCH_ASM
+            ${ARCH_SOURCES_DIR}/AllocSlow.S
             ${ARCH_SOURCES_DIR}/asmhelpers.S
             ${ARCH_SOURCES_DIR}/crthelpers.S
             ${ARCH_SOURCES_DIR}/externalmethodfixupthunk.S
@@ -994,8 +995,6 @@ elseif(CLR_CMAKE_TARGET_ARCH_POWERPC64)
     set(VM_SOURCES_WKS_ARCH
         ${ARCH_SOURCES_DIR}/jitinterfaceppc64le.cpp
         ${ARCH_SOURCES_DIR}/profiler.cpp
-        ${RUNTIME_DIR}/portable/AllocFast.cpp
-        ./portable/AllocSlow.cpp
         exceptionhandling.cpp
         gcinfodecoder.cpp
     )

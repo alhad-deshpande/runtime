@@ -99,6 +99,13 @@ LEAF_ENTRY CONTEXT_CaptureContext, _TEXT
 LEAF_END CONTEXT_CaptureContext, _TEXT
 
 LEAF_ENTRY RtlCaptureContext, _TEXT
+	// Set ContextFlags = CONTEXT_PPC64 | CONTEXT_FULL (as the other architectures do),
+	// since callers such as Frame::UpdateFloatingPointRegisters assert that
+	// CONTEXT_FLOATING_POINT is set. r12 is volatile; r0 must stay untouched because
+	// RtlRestoreContext reloads LR from the captured R0.
+	lis %r12, (CONTEXT_PPC64 >> 16)
+	ori %r12, %r12, (CONTEXT_FULL & 0xffff)
+	stw %r12, CONTEXT_ContextFlags(%r3)
 	b C_FUNC(CONTEXT_CaptureContext)
 LEAF_END RtlCaptureContext, _TEXT
 
