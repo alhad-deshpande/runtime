@@ -145,8 +145,8 @@
 
   // Register used to return the async continuation (runtime-async). R5 is a volatile argument register
   // that is not used for return values (R3/R4/F1-F8).
-  #define REG_ASYNC_CONTINUATION_RET REG_R3
-  #define RBM_ASYNC_CONTINUATION_RET RBM_R3
+  #define REG_ASYNC_CONTINUATION_RET REG_R5
+  #define RBM_ASYNC_CONTINUATION_RET RBM_R5
 
   // register to hold shift amount; no special register is required on ARM64.
   #define REG_SHIFT                REG_NA
