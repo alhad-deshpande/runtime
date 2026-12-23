@@ -37,6 +37,8 @@ LEAF_ENTRY JIT_CheckedWriteBarrier, _TEXT
 	// ELFv2 ABI: called from JIT'd code with r12 = function address; establish our TOC.
 	addis %r2, %r12, (.TOC.-JIT_CheckedWriteBarrier)@ha
 	addi  %r2, %r2,  (.TOC.-JIT_CheckedWriteBarrier)@l
+LOCAL_LABEL(JIT_CheckedWriteBarrier_LocalEntry):
+	// Local entry point for intra-DSO calls where r2 is already correct.
 	// Check if destination is in the GC heap
 	// Load g_lowest_address
 	addis %r5, %r2, g_lowest_address@toc@ha
@@ -390,10 +392,17 @@ LEAF_ENTRY  JIT_WriteBarrier_Callable, _TEXT
 	b LOCAL_LABEL(JIT_WriteBarrier_LocalEntry)
 LEAF_END JIT_WriteBarrier_Callable, _TEXT
 
+// These stubs are entered from JIT'd code with r12 = the stub's own address, so they must establish
+// the TOC from their own address and then branch to the local entry point of the real barrier
+// (branching to the global entry would recompute r2 from r12 relative to the wrong function).
 LEAF_ENTRY RhpAssignRef, _TEXT
-	b C_FUNC(JIT_WriteBarrier)
+	addis %r2, %r12, (.TOC.-RhpAssignRef)@ha
+	addi  %r2, %r2,  (.TOC.-RhpAssignRef)@l
+	b LOCAL_LABEL(JIT_WriteBarrier_LocalEntry)
 LEAF_END RhpAssignRef, _TEXT
 
 LEAF_ENTRY RhpCheckedAssignRef, _TEXT
-	b C_FUNC(JIT_CheckedWriteBarrier)
+	addis %r2, %r12, (.TOC.-RhpCheckedAssignRef)@ha
+	addi  %r2, %r2,  (.TOC.-RhpCheckedAssignRef)@l
+	b LOCAL_LABEL(JIT_CheckedWriteBarrier_LocalEntry)
 LEAF_END RhpCheckedAssignRef, _TEXT
