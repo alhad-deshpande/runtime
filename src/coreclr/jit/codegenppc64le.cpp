@@ -395,9 +395,9 @@ BAILOUT: __attribute__((unused)); // Kept as a named landing point (see header c
             // regTCB = Thread* (loaded from compLvFrameListRoot local)
             emit->emitIns_R_S(INS_ld, EA_PTRSIZE, regTCB, m_compiler->info.compLvFrameListRoot, 0);
 
-            // regFrameAddr = &InlinedCallFrame (r31 + inlinedFrameOffset + offsetOfFrameLink)
-            emit->emitIns_R_S(INS_addi, EA_PTRSIZE, regFrameAddr, m_compiler->lvaInlinedPInvokeFrameVar,
-                              callFrameInfo.offsetOfFrameLink);
+	    // regFrameAddr = &InlinedCallFrame (address of the local, i.e. of _frameIdentifier at offset 0).
+	    // Do not add offsetOfFrameLink: Thread::m_pFrame must point at the start of the Frame, not at m_Next.
+	    emit->emitIns_R_S(INS_addi, EA_PTRSIZE, regFrameAddr, m_compiler->lvaInlinedPInvokeFrameVar, 0);
 
             // Thread->m_pFrame = regFrameAddr
             emit->emitIns_R_R_I(INS_std, EA_PTRSIZE, regFrameAddr, regTCB, eeInfo->offsetOfThreadFrame);
