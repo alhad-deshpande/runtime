@@ -729,6 +729,7 @@ int LinearScan::BuildNode(GenTree* tree)
 	       case GT_IL_OFFSET:
 	       case GT_RECORD_ASYNC_RESUME:
 	       case GT_RETURN_SUSPEND:
+	       case GT_NONLOCAL_JMP:
 	       case GT_LABEL:
 	       case GT_JCC:
 	       case GT_SETCC:
@@ -1175,6 +1176,7 @@ int LinearScan::BuildNode(GenTree* tree)
 
 		      case GT_JMPTABLE:
 		      case GT_ASYNC_RESUME_INFO:
+		      case GT_FTN_ENTRY:
 		          srcCount = 0;
 		          assert(dstCount == 1);
 		          BuildDef(tree);
