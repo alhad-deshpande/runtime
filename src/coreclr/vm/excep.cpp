@@ -10504,6 +10504,11 @@ void SoftwareExceptionFrame::UpdateContextFromTransitionBlock(TransitionBlock *p
     __asm__ volatile("mr %0, 13" : "=r"(threadPointer));
     m_Context.R13 = threadPointer;
 
+    // The stub uses r31 as its own frame pointer, so m_calleeSavedRegisters.R31 (336(new_sp)) holds the stub's
+    // frame address, not the managed caller's r31. The caller's r31 was saved at -8(caller_sp)
+    // (TransitionBlock::m_saveFrameAddress) before the stub allocated its frame.
+    m_Context.R31 = pTransitionBlock->m_saveFrameAddress;
+
     m_Context.R1 = (UINT_PTR)callerSP;
     m_Context.Nip = returnAddress;
     m_ReturnAddress = returnAddress;
