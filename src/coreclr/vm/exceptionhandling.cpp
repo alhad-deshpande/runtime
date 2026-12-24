@@ -2711,7 +2711,7 @@ void ExecuteFunctionBelowContext(PCODE functionPtr, CONTEXT *pContext, size_t ta
 #elif defined(HOST_RISCV64) || defined(HOST_LOONGARCH64)
     pContext->Ra = GetIP(pContext);
 #elif defined(HOST_POWERPC64)
-    pContext->Link = GetIP(pContext);
+    pContext->R0 = GetIP(pContext);
 #endif
 
     SetFirstArgReg(pContext, arg1);
