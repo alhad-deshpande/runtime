@@ -203,6 +203,10 @@ NESTED_END CallEHFunclet, _TEXT
 # the frame pointer (r31), which is loaded from the CONTEXT together with the
 # TOC pointer (r2).
 #
+# JIT funclets do not save the callee-saved registers they use, so this helper
+# must preserve r14-r31 for its caller (and describe the save slots with CFI so
+# the GC can find and update registers that are live in the filter).
+#
 # Returns:
 #   r3 = filter result
 #
@@ -213,15 +217,51 @@ NESTED_ENTRY CallEHFilterFunclet, _TEXT, NoHandler
     std     %r0, 16(%r1)
     std     %r2, 24(%r1)
 
-    # 32-byte linkage area + saved r31, rounded to 16 bytes.
-    stdu    %r1, -48(%r1)
-    .cfi_def_cfa_offset 48
+    # 32-byte linkage area + 18 saved GPRs (R14-R31).
+    stdu    %r1, -176(%r1)
+
+    # CFI so libunwind can unwind through this frame (CFA = r1 + 176).
+    .cfi_def_cfa_offset 176
     .cfi_offset 65, 16
     .cfi_offset 2, 24
-    .cfi_offset 31, -16
+    .cfi_offset 14, -144
+    .cfi_offset 15, -136
+    .cfi_offset 16, -128
+    .cfi_offset 17, -120
+    .cfi_offset 18, -112
+    .cfi_offset 19, -104
+    .cfi_offset 20, -96
+    .cfi_offset 21, -88
+    .cfi_offset 22, -80
+    .cfi_offset 23, -72
+    .cfi_offset 24, -64
+    .cfi_offset 25, -56
+    .cfi_offset 26, -48
+    .cfi_offset 27, -40
+    .cfi_offset 28, -32
+    .cfi_offset 29, -24
+    .cfi_offset 30, -16
+    .cfi_offset 31, -8
 
-    # Save this helper's frame pointer before replacing it with the parent's.
-    std     %r31, 32(%r1)
+    # Save this helper's nonvolatile GPRs; the filter funclet may clobber them.
+    std     %r14,  32(%r1)
+    std     %r15,  40(%r1)
+    std     %r16,  48(%r1)
+    std     %r17,  56(%r1)
+    std     %r18,  64(%r1)
+    std     %r19,  72(%r1)
+    std     %r20,  80(%r1)
+    std     %r21,  88(%r1)
+    std     %r22,  96(%r1)
+    std     %r23, 104(%r1)
+    std     %r24, 112(%r1)
+    std     %r25, 120(%r1)
+    std     %r26, 128(%r1)
+    std     %r27, 136(%r1)
+    std     %r28, 144(%r1)
+    std     %r29, 152(%r1)
+    std     %r30, 160(%r1)
+    std     %r31, 168(%r1)
 
     # Record this helper's SP for the VM.
     std     %r1, 0(%r6)
@@ -236,9 +276,27 @@ NESTED_ENTRY CallEHFilterFunclet, _TEXT, NoHandler
     mtctr   %r12
     bctrl
 
-    # Restore helper state.
-    ld      %r31, 32(%r1)
-    addi    %r1, %r1, 48
+    # Restore this helper's original nonvolatile state.
+    ld      %r14,  32(%r1)
+    ld      %r15,  40(%r1)
+    ld      %r16,  48(%r1)
+    ld      %r17,  56(%r1)
+    ld      %r18,  64(%r1)
+    ld      %r19,  72(%r1)
+    ld      %r20,  80(%r1)
+    ld      %r21,  88(%r1)
+    ld      %r22,  96(%r1)
+    ld      %r23, 104(%r1)
+    ld      %r24, 112(%r1)
+    ld      %r25, 120(%r1)
+    ld      %r26, 128(%r1)
+    ld      %r27, 136(%r1)
+    ld      %r28, 144(%r1)
+    ld      %r29, 152(%r1)
+    ld      %r30, 160(%r1)
+    ld      %r31, 168(%r1)
+
+    addi    %r1, %r1, 176
     ld      %r2, 24(%r1)
     ld      %r0, 16(%r1)
     mtlr    %r0

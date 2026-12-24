@@ -532,7 +532,7 @@
 #define MCREG_StackPointer(mc)       MCREG_R15(mc)
 #elif defined(HOST_POWERPC64)
 #define MCREG_InstructionPointer(mc) MCREG_Nip(mc)
-#define MCREG_StackPointer(mc)       MCREG_R31(mc)
+#define MCREG_StackPointer(mc)       MCREG_R1(mc)
 #else
 #define MCREG_InstructionPointer(mc) MCREG_Pc(mc)
 #define MCREG_StackPointer(mc)       MCREG_Sp(mc)
