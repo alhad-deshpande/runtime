@@ -778,6 +778,14 @@ void CodeGen::genCodeForTreeNode(GenTree* treeNode)
             genReturnSuspend(treeNode->AsUnOp());
             break;
 
+        case GT_FTN_ENTRY:
+            genFtnEntry(treeNode);
+            break;
+
+        case GT_NONLOCAL_JMP:
+            genNonLocalJmp(treeNode->AsUnOp());
+            break;
+
 	case GT_NO_OP:
             instGen(INS_nop);
             break;
@@ -3543,6 +3551,57 @@ void CodeGen::genAsyncResumeInfo(GenTreeVal* treeNode)
     GetEmitter()->emitIns_R_R_R(INS_add, EA_PTRSIZE, targetReg, targetReg, tmpReg);
 
     genProduceReg(treeNode);
+}
+
+//------------------------------------------------------------------------
+// genFtnEntry: emits address of the current function being compiled
+//
+// Arguments:
+//    treeNode - the GT_FTN_ENTRY node
+//
+// Notes:
+//    Same PC-relative sequence as genAsyncResumeInfo, using the method-entry sentinel
+//    (0x0FFFFFFD) which the emitter resolves to code offset 0.
+//
+void CodeGen::genFtnEntry(GenTree* treeNode)
+{
+    const unsigned       METHOD_ENTRY_SENTINEL = 0x0FFFFFFD;
+    CORINFO_FIELD_HANDLE fldHnd                = m_compiler->eeFindJitDataOffs(METHOD_ENTRY_SENTINEL);
+    regNumber            targetReg             = treeNode->GetRegNum();
+    regNumber            tmpReg                = REG_R0;
+
+    GetEmitter()->emitIns(INS_bcl);
+    GetEmitter()->emitIns_R(INS_mflr, EA_PTRSIZE, targetReg);
+    GetEmitter()->emitIns_R_C(INS_lis, EA_PTRSIZE, tmpReg, fldHnd, 0);
+    GetEmitter()->emitIns_R_R_C(INS_addi, EA_PTRSIZE, targetReg, targetReg, fldHnd, 0);
+    GetEmitter()->emitIns_R_R_R(INS_add, EA_PTRSIZE, targetReg, targetReg, tmpReg);
+
+    genProduceReg(treeNode);
+}
+
+//------------------------------------------------------------------------
+// genNonLocalJmp: Emit jump to the specified address.
+//
+// Arguments:
+//    tree - the GT_NONLOCAL_JMP node
+//
+void CodeGen::genNonLocalJmp(GenTreeUnOp* tree)
+{
+    // Non-local jumps cannot handle the case where this function has been
+    // hijacked, since the VM may not restore the original LR at the right
+    // location in the new frame.
+    SetHasTailCalls(true);
+
+    genConsumeOperands(tree->AsOp());
+
+    // PPC64LE ELFv2 requires the target address in R12 for indirect branches.
+    regNumber targetReg = tree->gtGetOp1()->GetRegNum();
+    if (targetReg != REG_R12)
+    {
+        GetEmitter()->emitIns_Mov(INS_mov, EA_PTRSIZE, REG_R12, targetReg, /* canSkip */ false);
+    }
+    GetEmitter()->emitIns_R(INS_mtctr, EA_PTRSIZE, REG_R12);
+    GetEmitter()->emitIns(INS_bctr);
 }
 
 //------------------------------------------------------------------------

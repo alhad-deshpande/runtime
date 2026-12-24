@@ -2697,12 +2697,18 @@ size_t emitter::emitOutputInstr(insGroup* ig, instrDesc* id, BYTE** dp)
                 // At runtime: code section [0..emitTotalCodeSize), data section [emitTotalCodeSize..)
                 int64_t targetOffset;
                 const unsigned FIRST_BB_SENTINEL = 0x0FFFFFFE;
+                const unsigned METHOD_ENTRY_SENTINEL = 0x0FFFFFFD;
                 if (dataOffs == -1 || dataOffs == (int)FIRST_BB_SENTINEL)
                 {
                     // Special case: -1 or sentinel means fgFirstBB (first basic block)
                     // Jump table offsets are relative to fgFirstBB, not method start
                     insGroup* igFirst = (insGroup*)emitCodeGetCookie(m_compiler->fgFirstBB);
                     targetOffset = igFirst->igOffs;
+                }
+                else if (dataOffs == (int)METHOD_ENTRY_SENTINEL)
+                {
+                    // Method entry (start of the prolog) is at offset 0 of the code block.
+                    targetOffset = 0;
                 }
                 else
                 {
@@ -2807,12 +2813,18 @@ size_t emitter::emitOutputInstr(insGroup* ig, instrDesc* id, BYTE** dp)
                 // At runtime: code section [0..emitTotalCodeSize), data section [emitTotalCodeSize..)
                 int64_t targetOffset;
                 const unsigned FIRST_BB_SENTINEL = 0x0FFFFFFE;
+                const unsigned METHOD_ENTRY_SENTINEL = 0x0FFFFFFD;
                 if (dataOffs == -1 || dataOffs == (int)FIRST_BB_SENTINEL)
                 {
                     // Special case: -1 or sentinel means fgFirstBB (first basic block)
                     // Jump table offsets are relative to fgFirstBB, not method start
                     insGroup* igFirst = (insGroup*)emitCodeGetCookie(m_compiler->fgFirstBB);
                     targetOffset = igFirst->igOffs;
+                }
+                else if (dataOffs == (int)METHOD_ENTRY_SENTINEL)
+                {
+                    // Method entry (start of the prolog) is at offset 0 of the code block.
+                    targetOffset = 0;
                 }
                 else
                 {
