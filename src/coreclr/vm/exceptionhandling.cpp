@@ -2711,6 +2711,9 @@ void ExecuteFunctionBelowContext(PCODE functionPtr, CONTEXT *pContext, size_t ta
 #elif defined(HOST_RISCV64) || defined(HOST_LOONGARCH64)
     pContext->Ra = GetIP(pContext);
 #elif defined(HOST_POWERPC64)
+    // RtlRestoreContext takes LR from R0 (mtlr %r0) in context2.S file.
+    // RtlRestoreContext reloads LR from CONTEXT.R0 (not CONTEXT.Link), so set R0 too.
+    // Otherwise the callee saves a stale LR and the C++ unwinder cannot walk past it.
     pContext->R0 = GetIP(pContext);
 #endif
 
