@@ -780,9 +780,6 @@ void GenTree::CopyReg(GenTree* from)
 //------------------------------------------------------------------
 // gtHasReg: Whether node been assigned a register by LSRA
 //
-// Arguments:
-//    comp - Compiler instance. Required for multi-reg lcl var; ignored otherwise.
-//
 // Return Value:
 //    Returns true if the node was assigned a register.
 //
@@ -793,10 +790,7 @@ void GenTree::CopyReg(GenTree* from)
 //    In case of GT_COPY or GT_RELOAD of a multi-reg call, GT_COPY/GT_RELOAD is considered having a reg if it
 //    has a reg assigned to ANY of its positions.
 //
-//    In case of multi-reg local vars, it is considered having a reg if it has a reg assigned for ANY
-//    of its positions.
-//
-bool GenTree::gtHasReg(Compiler* comp) const
+bool GenTree::gtHasReg() const
 {
     bool hasReg = false;
 
@@ -833,22 +827,6 @@ bool GenTree::gtHasReg(Compiler* comp) const
             }
         }
     }
-    else if (IsMultiRegStoreLclVar())
-    {
-        assert(comp != nullptr);
-        const GenTreeLclVar* lclNode  = AsLclVar();
-        const unsigned       regCount = lclNode->GetFieldCount(comp);
-        // A Multi-reg local vars is said to have regs,
-        // if it has valid regs in any of the positions.
-        for (unsigned i = 0; i < regCount; i++)
-        {
-            hasReg = (lclNode->GetRegNumByIdx(i) != REG_NA);
-            if (hasReg)
-            {
-                break;
-            }
-        }
-    }
     else
     {
         hasReg = (GetRegNum() != REG_NA);
@@ -871,7 +849,7 @@ bool GenTree::gtHasReg(Compiler* comp) const
 //    This does not look at the actual register assignments, if any, and so
 //    is valid after Lowering.
 //
-int GenTree::GetRegisterDstCount(Compiler* compiler) const
+int GenTree::GetRegisterDstCount() const
 {
     assert(!isContained());
 
@@ -892,7 +870,7 @@ int GenTree::GetRegisterDstCount(Compiler* compiler) const
 
     if (IsCopyOrReload())
     {
-        return gtGetOp1()->GetRegisterDstCount(compiler);
+        return gtGetOp1()->GetRegisterDstCount();
     }
 
 #ifdef FEATURE_HW_INTRINSICS
@@ -906,11 +884,6 @@ int GenTree::GetRegisterDstCount(Compiler* compiler) const
         }
     }
 #endif // FEATURE_HW_INTRINSICS
-
-    if (IsMultiRegStoreLclVar())
-    {
-        return AsLclVar()->GetFieldCount(compiler);
-    }
 
     assert(!IsMultiRegNode());
     return IsValue() ? 1 : 0;
@@ -958,23 +931,16 @@ bool GenTree::IsMultiRegNode() const
     }
 #endif // FEATURE_HW_INTRINSICS
 
-    if (IsMultiRegStoreLclVar())
-    {
-        return true;
-    }
     return false;
 }
 
 //-----------------------------------------------------------------------------------
 // GetMultiRegCount: Return the register count for a multi-reg node.
 //
-// Arguments:
-//     comp - Compiler instance. Required for MultiRegLclVar, unused otherwise.
-//
 // Return Value:
 //     Returns the number of registers defined by this node.
 //
-unsigned GenTree::GetMultiRegCount(Compiler* comp) const
+unsigned GenTree::GetMultiRegCount() const
 {
 #if FEATURE_MULTIREG_RET
     if (IsMultiRegCall())
@@ -1001,12 +967,6 @@ unsigned GenTree::GetMultiRegCount(Compiler* comp) const
         return HWIntrinsicInfo::GetMultiRegCount(AsHWIntrinsic()->GetHWIntrinsicId());
     }
 #endif // FEATURE_HW_INTRINSICS
-
-    if (IsMultiRegStoreLclVar())
-    {
-        assert(comp != nullptr);
-        return AsLclVar()->GetFieldCount(comp);
-    }
 
     assert(!"GetMultiRegCount called with non-multireg node");
     return 1;
@@ -2008,6 +1968,13 @@ bool GenTreeCall::NeedsVzeroupper(Compiler* comp)
 
         case CT_HELPER:
         {
+            // The signature describes the managed target. The dispatch stub only saves XMM
+            // registers on the slow path, regardless of the target's signature.
+            if (IsHelperCall(CORINFO_HELP_INTERFACEDISPATCH_FOR_SLOT))
+            {
+                return false;
+            }
+
             // A few special cases exist that can't be found by signature alone, so we handle
             // those explicitly here instead.
             needsVzeroupper =
@@ -2976,23 +2943,11 @@ AGAIN:
             switch (oper)
             {
                 case GT_STORE_LCL_VARS:
-                {
-                    GenTreeStoreLclVars* left  = op1->AsStoreLclVars();
-                    GenTreeStoreLclVars* right = op2->AsStoreLclVars();
-                    if (left->gtCount != right->gtCount)
+                    if (!GenTreeStoreLclVars::AreDestinationsEqual(op1->AsStoreLclVars(), op2->AsStoreLclVars()))
                     {
                         return false;
                     }
-                    for (unsigned i = 0; i < left->gtCount; i++)
-                    {
-                        if ((left->GetDestination(i).LclNum != right->GetDestination(i).LclNum) ||
-                            (left->GetDestination(i).Offset != right->GetDestination(i).Offset))
-                        {
-                            return false;
-                        }
-                    }
                     break;
-                }
                 case GT_STORE_LCL_FLD:
                     if ((op1->AsLclFld()->GetLclOffs() != op2->AsLclFld()->GetLclOffs()) ||
                         (op1->AsLclFld()->GetLayout() != op2->AsLclFld()->GetLayout()))
@@ -4201,53 +4156,6 @@ bool GenTreeOp::IsValidLongMul()
 
     return true;
 }
-
-#if !defined(TARGET_64BIT) && defined(DEBUG)
-//------------------------------------------------------------------------------
-// DebugCheckLongMul : Checks that a GTF_MUL_64RSLT tree is a valid MUL_LONG.
-//
-// Notes:
-//    This function is defined for 32 bit targets only because we *must* maintain
-//    the MUL_LONG-compatible tree shape throughout the compilation from morph to
-//    decomposition, since we do not have (great) ability to create new calls in LIR.
-//
-//    It is for this reason that we recognize MUL_LONGs early in morph, mark them with
-//    a flag and then pessimize various places (e. g. assertion propagation) to not look
-//    at them. In contrast, on ARM64 we recognize MUL_LONGs late, in lowering, and thus
-//    do not need this function.
-//
-void GenTreeOp::DebugCheckLongMul()
-{
-    assert(OperIs(GT_MUL));
-    assert(Is64RsltMul());
-    assert(TypeIs(TYP_LONG));
-    assert(!gtOverflow());
-
-    GenTree* op1 = gtGetOp1();
-    GenTree* op2 = gtGetOp2();
-
-    assert(op1->TypeIs(TYP_LONG));
-    assert(op2->TypeIs(TYP_LONG));
-
-    // op1 has to be CAST(long <- int)
-    assert(op1->OperIs(GT_CAST) && genActualTypeIsInt(op1->AsCast()->CastOp()));
-    assert(!op1->gtOverflow());
-
-    // op2 has to be CAST(long <- int) or a suitably small constant.
-    assert((op2->OperIs(GT_CAST) && genActualTypeIsInt(op2->AsCast()->CastOp())) ||
-           (op2->IsIntegralConst() && FitsIn<int32_t>(op2->AsIntConCommon()->IntegralValue())));
-    assert(!op2->gtOverflowEx());
-
-    // Both operands must extend the same way.
-    bool op1ZeroExtends = op1->IsUnsigned();
-    bool op2ZeroExtends = op2->OperIs(GT_CAST) ? op2->IsUnsigned() : op2->AsIntConCommon()->IntegralValue() >= 0;
-    bool op2AnyExtensionIsSuitable = op2->IsIntegralConst() && op2ZeroExtends;
-    assert((op1ZeroExtends == op2ZeroExtends) || op2AnyExtensionIsSuitable);
-
-    // Do unsigned mul iff both operands are zero-extending.
-    assert(op1->IsUnsigned() == IsUnsigned());
-}
-#endif // !defined(TARGET_64BIT) && defined(DEBUG)
 #endif // !defined(TARGET_64BIT) || defined(TARGET_ARM64)
 
 unsigned Compiler::gtSetCallArgsOrder(CallArgs* args, bool lateArgs, int* callCostEx, int* callCostSz)
@@ -6089,6 +5997,21 @@ bool Compiler::gtMarkAddrMode(GenTree* addr, int* pCostEx, int* pCostSz, var_typ
 #endif // defined(TARGET_RISCV64)
         }
 
+#if defined(TARGET_ARM64)
+        // Keep the index cast available for lowering to fold into the address as
+        // a UXTW/SXTW extended-register form, instead of materializing a CSE temp.
+        // For a scaled address mode the cast sits under the scale node that was
+        // just marked, while an unscaled one has the cast as the index itself.
+        // xarch has no extending address mode: the extension is an instruction
+        // per use there, so it stays priced by CSE.
+        GenTree* index = noCSE ? op2->gtGetOp1() : op2;
+        if ((index != nullptr) && index->OperIs(GT_CAST) && index->TypeIs(TYP_I_IMPL) && !index->gtOverflow() &&
+            genActualTypeIsInt(index->AsCast()->CastOp()))
+        {
+            index->gtFlags |= GTF_ADDRMODE_NO_CSE;
+        }
+#endif // defined(TARGET_ARM64)
+
         // Finally, adjust the costs on the parenting COMMAs.
         while (addrComma != addr)
         {
@@ -7511,6 +7434,18 @@ unsigned Compiler::gtSetEvalOrder(GenTree* tree)
                 }
                 break;
 
+#ifndef TARGET_64BIT
+            case GT_MUL_LONG:
+                costEx += 3;
+                costSz += 2;
+#ifdef TARGET_X86
+                // We use imulEAX for widening multiplications; encourage op1 to be evaluated into EAX/EDX first.
+                level += 4;
+                costEx += 4;
+#endif // TARGET_X86
+                break;
+#endif // !TARGET_64BIT
+
             case GT_MUL:
 
                 if (isflt)
@@ -7801,6 +7736,9 @@ unsigned Compiler::gtSetEvalOrder(GenTree* tree)
 
                     case GT_ADD:
                     case GT_MUL:
+#ifndef TARGET_64BIT
+                    case GT_MUL_LONG:
+#endif
 
                     case GT_OR:
                     case GT_XOR:
@@ -9360,25 +9298,6 @@ GenTreeFlags GenTree::OperEffects(Compiler* comp, ExceptionSetFlags* preciseExce
     return flags;
 }
 
-//-----------------------------------------------------------------------------------
-// GetFieldCount: Return the register count for a multi-reg lclVar.
-//
-// Arguments:
-//     compiler - the current Compiler instance.
-//
-// Return Value:
-//     Returns the number of registers defined by this node.
-//
-// Notes:
-//     This must be a multireg lclVar.
-//
-unsigned int GenTreeLclVar::GetFieldCount(Compiler* compiler) const
-{
-    assert(IsMultiRegStore());
-    LclVarDsc* varDsc = compiler->lvaGetDesc(GetLclNum());
-    return varDsc->lvFieldCnt;
-}
-
 #if DEBUGGABLE_GENTREE
 // static
 GenTree::VtablePtr GenTree::s_vtablesForOpers[] = {nullptr};
@@ -10438,18 +10357,38 @@ GenTreeStoreLclVars* Compiler::gtNewStoreLclVarsNode(GenTree*                   
 // supports extracting a field from a register-sized local.
 //
 // Arguments:
-//    fromFloatReg - Whether the register is a floating-point register
-//    fieldType    - Type of the field to extract
-//    offset       - Byte offset of the field relative to the start of the register
+//    regType   - Type of the register
+//    fieldType - Type of the field to extract
+//    offset    - Byte offset of the field relative to the start of the register
 //
 // Return Value:
 //    True if the extraction is supported.
 //
-bool Compiler::gtCanExtractRegisterField(bool fromFloatReg, var_types fieldType, unsigned offset)
+bool Compiler::gtCanExtractRegisterField(var_types regType, var_types fieldType, unsigned offset)
 {
-    // TODO-CQ: Float -> !float extractions are not supported
-    // TODO-CQ: Float -> float extractions with non-zero offset is not supported
-    return !fromFloatReg || (varTypeUsesFloatReg(fieldType) && (offset == 0));
+    if (!varTypeUsesFloatReg(regType))
+    {
+        return true;
+    }
+
+    if (!varTypeIsArithmetic(fieldType) && !varTypeIsSIMD(fieldType))
+    {
+        return false;
+    }
+
+#if LOWER_DECOMPOSE_LONGS
+    // Extraction can require TYP_LONG bitcasts, which long decomposition does not support.
+    return varTypeUsesFloatReg(fieldType) && (offset == 0);
+#else
+#ifdef FEATURE_SIMD
+    if (varTypeIsSIMD(regType))
+    {
+        return varTypeIsSIMD(fieldType) ? (offset == 0) : ((offset % genTypeSize(fieldType)) == 0);
+    }
+#endif // FEATURE_SIMD
+
+    return true;
+#endif // LOWER_DECOMPOSE_LONGS
 }
 
 //------------------------------------------------------------------------
@@ -10472,10 +10411,25 @@ GenTree* Compiler::gtNewRegisterFieldExtraction(unsigned regLclNum, var_types fi
 {
     GenTree* value = gtNewLclVarNode(regLclNum);
 
-#ifdef TARGET_WASMARCH
-    if (varTypeIsSIMD(value) && !varTypeIsSIMD(fieldType))
+#ifdef FEATURE_SIMD
+    bool useSimdGetElement = varTypeIsSIMD(value) && !varTypeIsSIMD(fieldType);
+
+    // A float in the upper half of a double register. A float at offset 0 is retyped below, and a
+    // misaligned float uses the bitcast path. Wasm cannot read an f64 local as v128, so it always uses
+    // the bitcast path.
+#ifndef TARGET_WASMARCH
+    if (!useSimdGetElement && varTypeIsFloating(value) && varTypeIsFloating(fieldType) && (offset != 0) &&
+        ((offset % genTypeSize(fieldType)) == 0))
     {
-        // Unlike native targets, wasm cannot reinterpret a v128 local access as a scalar.
+        assert(value->TypeIs(TYP_DOUBLE));
+        assert(fieldType == TYP_FLOAT);
+        value->gtType     = TYP_SIMD8;
+        useSimdGetElement = true;
+    }
+#endif // !TARGET_WASMARCH
+
+    if (useSimdGetElement)
+    {
         const unsigned scalarSize = genTypeSize(fieldType);
         assert((offset % scalarSize) == 0);
 
@@ -10483,12 +10437,10 @@ GenTree* Compiler::gtNewRegisterFieldExtraction(unsigned regLclNum, var_types fi
         return gtNewSimdGetElementNode(fieldType, value, gtNewIconNode(static_cast<ssize_t>(laneIndex)), fieldType,
                                        genTypeSize(value));
     }
-#endif // TARGET_WASMARCH
+#endif // FEATURE_SIMD
 
-    if (varTypeUsesFloatReg(value))
+    if (varTypeUsesFloatReg(value) && varTypeUsesFloatReg(fieldType) && (offset == 0))
     {
-        assert(offset == 0);
-
         value->gtType = fieldType;
 
 #ifdef FEATURE_SIMD
@@ -10501,6 +10453,11 @@ GenTree* Compiler::gtNewRegisterFieldExtraction(unsigned regLclNum, var_types fi
         }
 #endif
         return value;
+    }
+
+    if (varTypeUsesFloatReg(value))
+    {
+        value = gtNewBitCastNode(genTypeSize(value) == 8 ? TYP_LONG : TYP_INT, value);
     }
 
     var_types registerType = value->TypeGet();
@@ -11854,6 +11811,13 @@ GenTree* Compiler::gtCloneExpr(GenTree* tree)
                                   tree->AsLclFld()->Data(), tree->AsLclFld()->GetLayout());
                 break;
 
+#ifndef TARGET_64BIT
+            case GT_MUL_LONG:
+                copy = new (this, GT_MUL_LONG)
+                    GenTreeMultiRegOp(GT_MUL_LONG, tree->TypeGet(), tree->AsOp()->gtOp1, tree->AsOp()->gtOp2);
+                break;
+#endif
+
                 /* These nodes sometimes get bashed to "fat" ones */
 
             case GT_MUL:
@@ -11993,7 +11957,6 @@ GenTree* Compiler::gtCloneExpr(GenTree* tree)
                 copy = new (this, GT_BOUNDS_CHECK)
                     GenTreeBoundsChk(tree->AsBoundsChk()->GetIndex(), tree->AsBoundsChk()->GetArrayLength(),
                                      tree->AsBoundsChk()->gtThrowKind);
-                copy->AsBoundsChk()->gtInxType = tree->AsBoundsChk()->gtInxType;
                 break;
 
             case GT_LEA:
@@ -13659,18 +13622,6 @@ void Compiler::gtDispNode(GenTree* tree, IndentStack* indentStack, _In_ _In_opt_
 
                 goto DASH;
 
-            case GT_MUL:
-#if !defined(TARGET_64BIT)
-            case GT_MUL_LONG:
-#endif
-                if (tree->gtFlags & GTF_MUL_64RSLT)
-                {
-                    printf("L");
-                    --msgLength;
-                    break;
-                }
-                goto DASH;
-
             case GT_LCL_FLD:
             case GT_LCL_VAR:
             case GT_LCL_ADDR:
@@ -13679,12 +13630,6 @@ void Compiler::gtDispNode(GenTree* tree, IndentStack* indentStack, _In_ _In_opt_
                 if (tree->gtFlags & GTF_VAR_USEASG)
                 {
                     printf("U");
-                    --msgLength;
-                    break;
-                }
-                if (tree->gtFlags & GTF_VAR_MULTIREG)
-                {
-                    printf((tree->gtFlags & GTF_VAR_DEF) ? "M" : "m");
                     --msgLength;
                     break;
                 }
@@ -13990,7 +13935,7 @@ unsigned Compiler::gtDispMultiRegCount(GenTree* tree)
     }
     else
     {
-        return tree->GetMultiRegCount(this);
+        return tree->GetMultiRegCount();
     }
 }
 
@@ -18773,7 +18718,11 @@ GenTree* Compiler::gtFoldExprBinaryConstInt(GenTreeOp* tree, GenTreeIntCon* intC
     assert(intCon1 == tree->gtGetOp1());
     assert(intCon2 == tree->gtGetOp2());
 
+#ifndef TARGET_64BIT
+    assert(tree->TypeIs(TYP_INT) || varTypeIsGC(tree) || tree->OperIs(GT_MUL_LONG));
+#else
     assert(tree->TypeIs(TYP_INT) || varTypeIsGC(tree));
+#endif
     // No GC pointer types should be folded here...
     assert(!varTypeIsGC(intCon1->TypeGet()) && !varTypeIsGC(intCon2->TypeGet()));
 
@@ -18892,6 +18841,17 @@ GenTree* Compiler::gtFoldExprBinaryConstInt(GenTreeOp* tree, GenTreeIntCon* intC
             iconVal1 = static_cast<int32_t>(static_cast<uint32_t>(iconVal1) * static_cast<uint32_t>(iconVal2));
             break;
         }
+
+#ifndef TARGET_64BIT
+        case GT_MUL_LONG:
+        {
+            int64_t lconVal = tree->IsUnsigned()
+                                  ? static_cast<int64_t>(static_cast<uint64_t>(static_cast<uint32_t>(iconVal1)) *
+                                                         static_cast<uint64_t>(static_cast<uint32_t>(iconVal2)))
+                                  : static_cast<int64_t>(iconVal1) * static_cast<int64_t>(iconVal2);
+            return gtBashTreeToConstLng(tree, lconVal);
+        }
+#endif
 
         case GT_OR:
         {
@@ -20160,18 +20120,6 @@ bool Compiler::gtSplitTree(BasicBlock* block,
                 return;
             }
 
-#ifndef TARGET_64BIT
-            // GT_MUL with GTF_MUL_64RSLT is required to stay with casts on the
-            // operands. Note that one operand may also be a constant, but we
-            // would have exited early above for that case.
-            if ((user != nullptr) && user->OperIs(GT_MUL) && user->Is64RsltMul())
-            {
-                assert((*use)->OperIs(GT_CAST));
-                SplitOutUse(UseInfo{&(*use)->AsCast()->gtOp1, *use}, false);
-                return;
-            }
-#endif
-
             if ((*use)->OperIs(GT_COMMA))
             {
                 // We might as well get rid of the comma while we're at it. This avoids unnecessarily nested trees and
@@ -20954,12 +20902,7 @@ bool GenTree::canBeContained() const
 {
     assert(OperIsLIR());
 
-    if (IsMultiRegStoreLclVar())
-    {
-        return false;
-    }
-
-    if (gtHasReg(nullptr))
+    if (gtHasReg())
     {
         return false;
     }
@@ -36190,6 +36133,40 @@ bool GenTreeLclVarCommon::EqualsLocal(GenTreeLclVarCommon* lcl1, GenTreeLclVarCo
     if (lcl1->OperIs(GT_LCL_FLD, GT_STORE_LCL_FLD) && lcl1->AsLclFld()->GetLayout() != lcl2->AsLclFld()->GetLayout())
     {
         return false;
+    }
+
+    return true;
+}
+
+//------------------------------------------------------------------------
+// AreDestinationsEqual:
+//   Check if two stores have equal ordered destination local numbers and source offsets.
+//
+// Arguments:
+//   first  - The first store
+//   second - The second store
+//
+// Returns:
+//   True if equal.
+//
+// Remarks:
+//   Does not check the data node for equality.
+//
+bool GenTreeStoreLclVars::AreDestinationsEqual(const GenTreeStoreLclVars* first, const GenTreeStoreLclVars* second)
+{
+    if (first->gtCount != second->gtCount)
+    {
+        return false;
+    }
+
+    for (unsigned i = 0; i < first->gtCount; i++)
+    {
+        const Destination& firstDest  = first->GetDestination(i);
+        const Destination& secondDest = second->GetDestination(i);
+        if ((firstDest.LclNum != secondDest.LclNum) || (firstDest.Offset != secondDest.Offset))
+        {
+            return false;
+        }
     }
 
     return true;

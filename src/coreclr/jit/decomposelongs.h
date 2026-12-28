@@ -61,7 +61,7 @@ private:
     GenTree* DecomposeArith(LIR::Use& use);
     GenTree* DecomposeShift(LIR::Use& use);
     GenTree* DecomposeRotate(LIR::Use& use);
-    GenTree* DecomposeMul(LIR::Use& use);
+    GenTree* DecomposeMulLong(LIR::Use& use);
     GenTree* DecomposeUMod(LIR::Use& use);
     GenTree* DecomposeSelect(LIR::Use& use);
 
@@ -80,6 +80,7 @@ private:
     GenTree* EnsureIntSized(GenTree* node, bool signExtend);
 
     GenTree*          StoreNodeToVar(LIR::Use& use);
+    void              DecomposeMultiRegStore(GenTreeLclVar* store);
     unsigned          GetStoreLclVarsTemp(unsigned index);
     static genTreeOps GetHiOper(genTreeOps oper);
     static genTreeOps GetLoOper(genTreeOps oper);
