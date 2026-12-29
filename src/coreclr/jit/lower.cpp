@@ -1823,10 +1823,12 @@ void Lowering::SplitArgumentBetweenRegistersAndStack(GenTreeCall* call, CallArg*
 
         auto createAddr = [=](unsigned offs) {
             GenTree* addr = m_compiler->gtNewLclVarNode(addrLcl);
-            offs += (unsigned)offset;
-            if (offs != 0)
+            // "offset" may be negative (peeled from e.g. "ADD(base, -9)"), so do the arithmetic in a signed
+            // pointer-sized type to avoid zero-extending a wrapped 32-bit value.
+            ssize_t totalOffs = (ssize_t)offs + (ssize_t)offset;
+            if (totalOffs != 0)
             {
-                GenTree* addrOffs = m_compiler->gtNewIconNode((ssize_t)offs, TYP_I_IMPL);
+                GenTree* addrOffs = m_compiler->gtNewIconNode(totalOffs, TYP_I_IMPL);
                 addr = m_compiler->gtNewOperNode(GT_ADD, varTypeIsGC(addr) ? TYP_BYREF : TYP_I_IMPL, addr, addrOffs);
             }
 

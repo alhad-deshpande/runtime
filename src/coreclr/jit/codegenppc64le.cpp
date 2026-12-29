@@ -2321,6 +2321,7 @@ void CodeGen::genPutArgStk(GenTreePutArgStk* treeNode)
             // Setup loReg from the internal registers that we reserved in lower.
             //
             regNumber loReg = internalRegisters.Extract(treeNode);
+            regNumber hiReg = internalRegisters.GetSingle(treeNode);
 
             GenTreeLclVarCommon* srcLclNode = nullptr;
             regNumber            addrReg    = REG_NA;
@@ -2340,6 +2341,12 @@ void CodeGen::genPutArgStk(GenTreePutArgStk* treeNode)
             {
                 layout  = source->AsBlk()->GetLayout();
                 addrReg = genConsumeReg(source->AsBlk()->Addr());
+
+                // The address register must not be clobbered by the temporary used for the copy.
+                if (loReg == addrReg)
+                {
+                    loReg = hiReg;
+                }
             }
 
             unsigned srcSize = layout->GetSize();
@@ -5112,8 +5119,10 @@ const GenConditionDesc GenConditionDesc::map[32]
     { },       // C     (index 14) - Carry (not used on PPC)
     { },       // NC    (index 15) - No Carry (not used on PPC)
 
+    // fcmpu sets exactly one of CR[LT], CR[GT], CR[EQ], CR[UN]; for NaN operands only UN is set, so LT=GT=EQ=0.
+    // bge == !LT, ble == !GT, bne == !EQ therefore all branch when the operands are unordered.
     { EJ_eq }, // FEQ   (index 16) - Float Equal
-    { EJ_ne }, // FNE   (index 17) - Float Not Equal
+    { EJ_lt, GT_OR, EJ_gt }, // FNE (index 17) - Float Not Equal (ordered): LT=1 OR GT=1; NaN->no branch
     { EJ_lt }, // FLT   (index 18) - Float Less Than (ordered): branch if LT=1, NaN->no branch ✓
     { EJ_lt, GT_OR, EJ_eq }, // FLE (index 19) - Float Less or Equal (ordered): LT=1 OR EQ=1; NaN->no branch ✓
     { EJ_gt, GT_OR, EJ_eq }, // FGE (index 20) - Float Greater or Equal (ordered): GT=1 OR EQ=1; NaN->no branch ✓
@@ -5121,12 +5130,12 @@ const GenConditionDesc GenConditionDesc::map[32]
     { },       // O     (index 22) - Overflow (not used on PPC)
     { },       // NO    (index 23) - No Overflow (not used on PPC)
 
-    { EJ_eq, GT_OR, EJ_eq },  // FEQU  (index 24) - Float Equal Unordered
-    { EJ_ne },                // FNEU  (index 25) - Float Not Equal Unordered
-    { EJ_lt },                // FLTU  (index 26) - Float Less Than Unordered
-    { EJ_le },                // FLEU  (index 27) - Float Less or Equal Unordered
-    { EJ_ge },                // FGEU  (index 28) - Float Greater or Equal Unordered
-    { EJ_gt },                // FGTU  (index 29) - Float Greater Than Unordered
+    { EJ_ge, GT_AND, EJ_le }, // FEQU  (index 24) - Float Equal Unordered: !LT && !GT (EQ or UN)
+    { EJ_ne },                // FNEU  (index 25) - Float Not Equal Unordered: !EQ (LT, GT or UN)
+    { EJ_le, GT_AND, EJ_ne }, // FLTU  (index 26) - Float Less Than Unordered: !GT && !EQ (LT or UN)
+    { EJ_le },                // FLEU  (index 27) - Float Less or Equal Unordered: !GT
+    { EJ_ge },                // FGEU  (index 28) - Float Greater or Equal Unordered: !LT
+    { EJ_ge, GT_AND, EJ_ne }, // FGTU  (index 29) - Float Greater Than Unordered: !LT && !EQ (GT or UN)
     { },       // P     (index 30) - Parity (not used on PPC)
     { },       // NP    (index 31) - No Parity (not used on PPC)
 };
