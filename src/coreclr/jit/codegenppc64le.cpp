@@ -4478,6 +4478,11 @@ void CodeGen::genCallInstruction(GenTreeCall* call)
         params.ireg     = REG_R12; // Always use R12 for indirect calls
         genEmitCallWithCurrentGC(params);
 
+        // The pending call label (InlinedCallFrame::m_pCallerReturnAddress for P/Invokes) must be the
+        // actual return address of the call, i.e. before the TOC restore below. The stack walker matches
+        // it against the call-site offset recorded in the GC info.
+        genDefinePendingCallLabel(call);
+
         // ELFv2 ABI: restore TOC pointer (r2) from our saved slot after any non-tail
         // inter-module call that may have clobbered r2.
         if (!call->IsFastTailCall())
@@ -4541,6 +4546,9 @@ void CodeGen::genCallInstruction(GenTreeCall* call)
             params.ireg     = REG_R12; // Always use R12 for indirect calls
             genEmitCallWithCurrentGC(params);
 
+            // Define the pending call label at the real return address (see above).
+            genDefinePendingCallLabel(call);
+
             // ELFv2 ABI: restore TOC pointer (r2) from our saved slot after any non-tail
             // inter-module call that may have clobbered r2.
             if (!call->IsFastTailCall())
@@ -4581,6 +4589,9 @@ void CodeGen::genCallInstruction(GenTreeCall* call)
             params.callType = EC_INDIR_R;
             params.ireg     = REG_R12; // call through CTR
             genEmitCallWithCurrentGC(params);
+
+            // Define the pending call label at the real return address (see above).
+            genDefinePendingCallLabel(call);
 
             // ELFv2 ABI: restore TOC pointer (r2) from our saved slot after any non-tail
             // inter-module call that may have clobbered r2.
