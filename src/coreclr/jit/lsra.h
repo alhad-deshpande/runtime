@@ -1163,8 +1163,8 @@ private:
 #endif
     void buildInternalRegisterUses();
 
-    void writeLocalReg(GenTreeLclVar* lclNode, unsigned varNum, regNumber reg);
-    void resolveLocalRef(BasicBlock* block, GenTreeLclVar* treeNode, RefPosition* currentRefPosition);
+    void writeLocalReg(GenTree* node, unsigned varNum, regNumber reg, unsigned index);
+    void resolveLocalRef(BasicBlock* block, GenTree* treeNode, RefPosition* currentRefPosition);
 
     void insertMove(BasicBlock* block, GenTree* insertionPoint, unsigned lclNum, regNumber inReg, regNumber outReg);
 
@@ -1393,6 +1393,7 @@ private:
 
         bool             applySelection(int selectionScore, SingleTypeRegSet selectionCandidates);
         bool             applySingleRegSelection(int selectionScore, SingleTypeRegSet selectionCandidate);
+        LsraLocation     getRegisterCoverageEnd(regNumber regNum);
         FORCEINLINE void calculateCoversSets();
         FORCEINLINE void calculateUnassignedSets();
         FORCEINLINE void reset(Interval* interval, RefPosition* refPosition);
@@ -1404,6 +1405,8 @@ private:
             return this->rbmAllInt;
         }
 #endif // TARGET_AMD64
+
+        bool spillCandidateCost(regNumber spillCandidateRegNum, weight_t* pSpillWeight);
 
 #define REG_SEL_DEF(stat, value, shortname, orderSeqId)      FORCEINLINE void try_##stat();
 #define BUSY_REG_SEL_DEF(stat, value, shortname, orderSeqId) REG_SEL_DEF(stat, value, shortname, orderSeqId)
@@ -1593,7 +1596,6 @@ private:
         LSRA_EVENT_KILL_REGS,
 
         // Characteristics of the current RefPosition
-        LSRA_EVENT_INCREMENT_RANGE_END, // ???
         LSRA_EVENT_LAST_USE,
         LSRA_EVENT_LAST_USE_DELAYED,
         LSRA_EVENT_NEEDS_NEW_REG,
@@ -1629,7 +1631,7 @@ private:
     void     updateLsraStat(LsraStat stat, unsigned currentBBNum);
     void     dumpLsraStats(FILE* file);
     LsraStat getLsraStatFromScore(RegisterScore registerScore);
-    LsraStat firstRegSelStat = STAT_FREE;
+    LsraStat firstRegSelStat = STAT_FREE_OR_CHEAPER_SPILL;
 
 public:
     virtual void       dumpLsraStatsCsv(FILE* file);
@@ -2005,7 +2007,6 @@ private:
         pendingDelayFree         = false;
     }
 
-    bool isCandidateMultiRegLclVar(GenTreeLclVar* lclNode);
     bool checkContainedOrCandidateLclVar(GenTreeLclVar* lclNode);
 
     RefPosition* BuildUse(GenTree* operand, SingleTypeRegSet candidates = RBM_NONE, int multiRegIdx = 0);
@@ -2077,8 +2078,8 @@ private:
     int  BuildBlockStore(GenTreeBlk* blkNode);
     int  BuildModDiv(GenTree* tree);
     int  BuildIntrinsic(GenTree* tree);
-    void BuildStoreLocDef(GenTreeLclVarCommon* storeLoc, LclVarDsc* varDsc, RefPosition* singleUseRef, int index);
-    int  BuildMultiRegStoreLoc(GenTreeLclVar* storeLoc);
+    void BuildStoreLocDef(GenTree* storeLoc, LclVarDsc* varDsc, RefPosition* singleUseRef, int index);
+    int  BuildStoreLclVars(GenTreeStoreLclVars* store);
     int  BuildStoreLoc(GenTreeLclVarCommon* tree);
     int  BuildIndir(GenTreeIndir* indirTree);
     int  BuildGCWriteBarrier(GenTree* tree);

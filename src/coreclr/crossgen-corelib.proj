@@ -9,7 +9,7 @@
   </PropertyGroup>
 
   <Import Project="$(WasmPInvokeModulesPropsPath)"
-          Condition="'$(TargetArchitecture)' == 'wasm'" />
+          Condition="'$(TargetsWasmArch)' == 'true'" />
 
   <ItemGroup>
     <ProjectReference Include="$(CoreClrProjectRoot)runtime.proj"
@@ -19,7 +19,10 @@
                       Targets="Build"
                       AdditionalProperties="$(ClrRuntimeBuildSubsets);$(TargetCxxLibraryProperties)"
                       Condition="'$(ClrRuntimeBuildSubsets)' != ''" />
-    <ProjectReference Include="$(CoreClrProjectRoot)/tools/aot/crossgen2/crossgen2_inbuild.csproj" OutputItemType="Crossgen2Files" Condition="'$(PublishReadyToRun)' == 'true'" />
+    <ProjectReference Include="$(CoreClrProjectRoot)/tools/aot/crossgen2/crossgen2_inbuild.csproj"
+                      GlobalPropertiesToRemove="$(BuildMachineProjectPropertiesToRemove)"
+                      OutputItemType="Crossgen2Files" 
+                      Condition="'$(PublishReadyToRun)' == 'true'" />
     <ProjectReference Include="$(CoreClrProjectRoot)merge-mibc.proj"
                       GlobalPropertiesToRemove="RuntimeIdentifier;TargetFramework"
                       OutputItemType="MergedMibcFile"
@@ -28,8 +31,7 @@
                       SkipGetTargetFrameworkProperties="true"
                       Targets="Build;GetMibcFile" />
     <ProjectReference Include="$([MSBuild]::NormalizePath('$(CoreClrProjectRoot)', 'System.Private.CoreLib', 'System.Private.CoreLib.csproj'))" OutputItemType="CoreLib" />
-    <ProjectReference Include="$([MSBuild]::NormalizePath('$(RepoRoot)', 'src', 'tasks', 'Crossgen2Tasks', 'Crossgen2Tasks.csproj'))"
-                      SetConfiguration="Configuration=$(TasksConfiguration)" />
+    <ProjectReference Include="$([MSBuild]::NormalizePath('$(RepoRoot)', 'src', 'tasks', 'Crossgen2Tasks', 'Crossgen2Tasks.csproj'))" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(IsGraphBuild)' == 'true'">
