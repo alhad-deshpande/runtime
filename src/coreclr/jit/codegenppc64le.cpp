@@ -2645,153 +2645,130 @@ void CodeGen::genCodeForStoreLclVar(GenTreeLclVar* lclNode)
     }
 
     LclVarDsc* varDsc = m_compiler->lvaGetDesc(lclNode);
-    if (lclNode->IsMultiReg())
-    {
-        // This is the case of storing to a multi-reg HFA local from a fixed-size SIMD type.
-        // Note: PPC64LE may not support HFA in the same way as ARM64, but keeping structure similar
-        assert(varTypeIsSIMD(data));
-        regNumber    operandReg = genConsumeReg(data);
-        unsigned int regCount   = varDsc->lvFieldCnt;
-        for (unsigned i = 0; i < regCount; ++i)
-        {
-            regNumber varReg = lclNode->GetRegByIndex(i);
-            assert(varReg != REG_NA);
-            unsigned   fieldLclNum = varDsc->lvFieldLclStart + i;
-            LclVarDsc* fieldVarDsc = m_compiler->lvaGetDesc(fieldLclNum);
-            // TODO-PPC64LE: Implement appropriate vector element extraction for PPC64LE
-            // This may require different instructions than ARM64's INS_dup
-            //NYI_PPC64("genCodeForStoreLclVar - multi-reg HFA store");
-            abort();
-        }
-        genProduceReg(lclNode);
-    }
-    else
-    {
-        regNumber targetReg = lclNode->GetRegNum();
-        emitter*  emit      = GetEmitter();
+    regNumber  targetReg = lclNode->GetRegNum();
+    emitter*   emit      = GetEmitter();
 
-        unsigned  varNum     = lclNode->GetLclNum();
-        var_types targetType = varDsc->GetRegisterType(lclNode);
+    unsigned  varNum     = lclNode->GetLclNum();
+    var_types targetType = varDsc->GetRegisterType(lclNode);
 
 #ifdef FEATURE_SIMD
-        // storing of TYP_SIMD12 (i.e. Vector3) field
-        if (targetType == TYP_SIMD12)
-        {
-            genStoreLclTypeSimd12(lclNode);
-            return;
-        }
+    // storing of TYP_SIMD12 (i.e. Vector3) field
+    if (targetType == TYP_SIMD12)
+    {
+        genStoreLclTypeSimd12(lclNode);
+        return;
+    }
 #endif // FEATURE_SIMD
 
-        genConsumeRegs(data);
+    genConsumeRegs(data);
 
-        regNumber dataReg = REG_NA;
-        if (data->isContained())
+    regNumber dataReg = REG_NA;
+    if (data->isContained())
+    {
+        // This is only possible for a zero-init or bitcast.
+        const bool zeroInit = (data->IsIntegralConst(0) || data->IsVectorZero());
+        assert(zeroInit || data->OperIs(GT_BITCAST));
+
+        if (zeroInit && varTypeIsSIMD(targetType))
         {
-            // This is only possible for a zero-init or bitcast.
-            const bool zeroInit = (data->IsIntegralConst(0) || data->IsVectorZero());
-            assert(zeroInit || data->OperIs(GT_BITCAST));
-
-            if (zeroInit && varTypeIsSIMD(targetType))
+            if (targetReg != REG_NA)
             {
-                if (targetReg != REG_NA)
-                {
-                    // TODO-PPC64LE: Implement SIMD zero initialization for PPC64LE
-                    // This may use vector instructions like xxlxor or similar
-                    //NYI_PPC64("genCodeForStoreLclVar - SIMD zero init to register");
-                    abort();
-                }
-                else
-                {
-                    // Store zero to stack-based SIMD local
-                    // TODO-PPC64LE: Implement stack store of zero SIMD value
-                    //NYI_PPC64("genCodeForStoreLclVar - SIMD zero init to stack");
-                    abort();
-                }
-                genUpdateLifeStore(lclNode, targetReg, varDsc);
-                return;
-            }
-            if (zeroInit)
-            {
-                // r0 is NOT a hardwired zero on PPC64LE; explicitly load 0 into it.
-                GetEmitter()->emitIns_R_I(INS_li, EA_PTRSIZE, REG_R0, 0);
-                dataReg = REG_R0;
+                // TODO-PPC64LE: Implement SIMD zero initialization for PPC64LE
+                // This may use vector instructions like xxlxor or similar
+                //NYI_PPC64("genCodeForStoreLclVar - SIMD zero init to register");
+                abort();
             }
             else
             {
-                const GenTree* bitcastSrc = data->AsUnOp()->gtGetOp1();
-                assert(!bitcastSrc->isContained());
-                dataReg = bitcastSrc->GetRegNum();
+                // Store zero to stack-based SIMD local
+                // TODO-PPC64LE: Implement stack store of zero SIMD value
+                //NYI_PPC64("genCodeForStoreLclVar - SIMD zero init to stack");
+                abort();
             }
+            genUpdateLifeStore(lclNode, targetReg, varDsc);
+            return;
+        }
+        if (zeroInit)
+        {
+            // r0 is NOT a hardwired zero on PPC64LE; explicitly load 0 into it.
+            GetEmitter()->emitIns_R_I(INS_li, EA_PTRSIZE, REG_R0, 0);
+            dataReg = REG_R0;
         }
         else
         {
-            assert(!data->isContained());
-            dataReg = data->GetRegNum();
+            const GenTree* bitcastSrc = data->AsUnOp()->gtGetOp1();
+            assert(!bitcastSrc->isContained());
+            dataReg = bitcastSrc->GetRegNum();
         }
-        assert(dataReg != REG_NA);
-
-        if (targetReg == REG_NA) // store into stack based LclVar
-        {
-            inst_set_SV_var(lclNode);
-
-            instruction ins  = ins_Store(targetType);
-            emitAttr    attr = emitTypeSize(targetType);
-
-            // For HFA structs, if dataReg is a float register, we need to use float store instructions
-            // even though targetType might be TYP_LONG
-            // Check if this is an HFA struct with float register
-            var_types hfaType = TYP_UNDEF;
-            unsigned hfaSlots = 0;
-            
-            if (genIsValidFloatReg(dataReg) && varTypeIsStruct(varDsc))
-            {
-                // Try to get class handle - first from lvClassHnd, then from GetLayout()
-                CORINFO_CLASS_HANDLE classHnd = varDsc->lvClassHnd;
-                if (classHnd == NO_CLASS_HANDLE)
-                {
-                    ClassLayout* layout = varDsc->GetLayout();
-                    if (layout != nullptr)
-                    {
-                        classHnd = layout->GetClassHandle();
-                    }
-                }
-                
-                if (classHnd != NO_CLASS_HANDLE && IsPpc64leHfaLikeStruct(m_compiler, classHnd, &hfaType, &hfaSlots))
-                {
-                    // This is an HFA struct, compute attr from HFA element type and determine instruction
-                    attr = emitActualTypeSize(hfaType);
-                    if (attr == EA_8BYTE)
-                    {
-                        ins = INS_stfd;  // Store double (8 bytes)
-                    }
-                    else // EA_4BYTE
-                    {
-                        ins = INS_stfs;  // Store single (4 bytes)
-                    }
-                    JITDUMP("[PPC64LE HFA DEBUG] genCodeForStoreLclVar - HFA detected (element type %s), overriding instruction to %s for %s -> V%02u (original type=%s, attr=%d, hfaSlots=%u, lvIsParam=%d)\n",
-                           varTypeName(hfaType), genInsName(ins), getRegName(dataReg), varNum, varTypeName(targetType), (int)attr, hfaSlots, varDsc->lvIsParam);
-                }
-            }
-
-            emit->emitIns_S_R(ins, attr, dataReg, varNum, /* offset */ 0); //This will be handled via code implemented at lclvars.cpp:7063
-        }
-        else // store into register (i.e move into register)
-        {
-            // Assign into targetReg when dataReg (from op1) is not the same register
-            if (varTypeIsIntegral(targetType) && emit->isGeneralRegister(targetReg) && emit->isGeneralRegister(dataReg))
-            {
-                // For PPC64LE, we may need sign/zero extension
-                // Use appropriate move instruction with extension if needed
-                inst_Mov(targetType, targetReg, dataReg, /* canSkip */ true);
-            }
-            else
-            {
-                // For floating point or when no extension needed
-                inst_Mov(targetType, targetReg, dataReg, /* canSkip */ true);
-            }
-        }
-        genUpdateLifeStore(lclNode, targetReg, varDsc);
     }
+    else
+    {
+        assert(!data->isContained());
+        dataReg = data->GetRegNum();
+    }
+    assert(dataReg != REG_NA);
+
+    if (targetReg == REG_NA) // store into stack based LclVar
+    {
+        inst_set_SV_var(lclNode);
+
+        instruction ins  = ins_Store(targetType);
+        emitAttr    attr = emitTypeSize(targetType);
+
+        // For HFA structs, if dataReg is a float register, we need to use float store instructions
+        // even though targetType might be TYP_LONG
+        // Check if this is an HFA struct with float register
+        var_types hfaType = TYP_UNDEF;
+        unsigned hfaSlots = 0;
+           
+        if (genIsValidFloatReg(dataReg) && varTypeIsStruct(varDsc))
+        {
+            // Try to get class handle - first from lvClassHnd, then from GetLayout()
+            CORINFO_CLASS_HANDLE classHnd = varDsc->lvClassHnd;
+            if (classHnd == NO_CLASS_HANDLE)
+            {
+                ClassLayout* layout = varDsc->GetLayout();
+                if (layout != nullptr)
+                {
+                    classHnd = layout->GetClassHandle();
+                }
+            }
+               
+            if (classHnd != NO_CLASS_HANDLE && IsPpc64leHfaLikeStruct(m_compiler, classHnd, &hfaType, &hfaSlots))
+            {
+                // This is an HFA struct, compute attr from HFA element type and determine instruction
+                attr = emitActualTypeSize(hfaType);
+                if (attr == EA_8BYTE)
+                {
+                    ins = INS_stfd;  // Store double (8 bytes)
+                }
+                else // EA_4BYTE
+                {
+                   ins = INS_stfs;  // Store single (4 bytes)
+                }
+                JITDUMP("[PPC64LE HFA DEBUG] genCodeForStoreLclVar - HFA detected (element type %s), overriding instruction to %s for %s -> V%02u (original type=%s, attr=%d, hfaSlots=%u, lvIsParam=%d)\n",
+                       varTypeName(hfaType), genInsName(ins), getRegName(dataReg), varNum, varTypeName(targetType), (int)attr, hfaSlots, varDsc->lvIsParam);
+            }
+        }
+
+        emit->emitIns_S_R(ins, attr, dataReg, varNum, /* offset */ 0); //This will be handled via code implemented at lclvars.cpp:7063
+    }
+    else // store into register (i.e move into register)
+    {
+        // Assign into targetReg when dataReg (from op1) is not the same register
+        if (varTypeIsIntegral(targetType) && emit->isGeneralRegister(targetReg) && emit->isGeneralRegister(dataReg))
+        {
+            // For PPC64LE, we may need sign/zero extension
+            // Use appropriate move instruction with extension if needed
+            inst_Mov(targetType, targetReg, dataReg, /* canSkip */ true);
+        }
+        else
+        {
+            // For floating point or when no extension needed
+            inst_Mov(targetType, targetReg, dataReg, /* canSkip */ true);
+        }
+    }
+    genUpdateLifeStore(lclNode, targetReg, varDsc);
 }
 
 //------------------------------------------------------------------------
@@ -3015,7 +2992,7 @@ void CodeGen::genCodeForLclVar(GenTreeLclVar* tree)
 
     // If this is a register candidate that has been spilled, genConsumeReg() will
     // reload it at the point of use. Otherwise, if it's not in a register, we load it here.
-    if (!isRegCandidate && !tree->IsMultiReg() && ((tree->gtFlags & GTF_SPILLED) == 0))
+    if (!isRegCandidate && ((tree->gtFlags & GTF_SPILLED) == 0))
     {
         var_types targetType = varDsc->GetRegisterType(tree);
 
@@ -4220,7 +4197,7 @@ void CodeGen::genCodeForIndexAddr(GenTreeIndexAddr* node)
     if (isPow2(node->GetElemSize()))
     {
         DWORD scale;
-        BitScanForward(&scale, node->GetElemSize());
+        minipal_bit_scan_forward(&scale, node->GetElemSize());
 
         if (scale == 0)
         {

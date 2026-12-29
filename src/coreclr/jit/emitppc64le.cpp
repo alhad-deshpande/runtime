@@ -2201,7 +2201,7 @@ void emitter::emitInsLoadStoreOp(instruction ins, emitAttr attr, regNumber dataR
             if (addr->AsAddrMode()->gtScale > 0)
             {
                 assert(isPow2(addr->AsAddrMode()->gtScale));
-                BitScanForward(&lsl, addr->AsAddrMode()->gtScale);
+                minipal_bit_scan_forward(&lsl, addr->AsAddrMode()->gtScale);
             }
         }
 
