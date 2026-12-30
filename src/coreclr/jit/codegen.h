@@ -1311,6 +1311,7 @@ protected:
 
 #if defined(TARGET_POWERPC64)
     void genIntRegExtend(var_types type, regNumber reg);
+    void genMovBetweenRegBanks(var_types type, regNumber dstReg, regNumber srcReg);
 #endif // TARGET_POWERPC64
 
     void genReturn(GenTree* treeNode);
