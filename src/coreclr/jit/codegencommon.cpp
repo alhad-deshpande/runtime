@@ -3575,6 +3575,14 @@ void CodeGen::genHomeRegisterParams(regNumber initReg, bool* initRegStillZeroed)
             }
 
             regNumber   sourceReg = edge->from->copiedReg != REG_NA ? edge->from->copiedReg : edge->from->reg;
+#ifdef TARGET_POWERPC64
+            // The parameter may arrive in a float register but be enregistered in an
+            // integer register (or vice versa), e.g. a single-float struct. inst_Mov
+            // handles the cross-bank case.
+            inst_Mov(genActualType(edge->type), node->reg, sourceReg, /* canSkip */ true,
+                     emitActualTypeSize(edge->type));
+            break;
+#endif
             instruction ins       = ins_Copy(sourceReg, genActualType(edge->type));
             GetEmitter()->emitIns_Mov(ins, emitActualTypeSize(edge->type), node->reg, sourceReg,
                                       /* canSkip */ true);

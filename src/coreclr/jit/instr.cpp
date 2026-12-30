@@ -778,6 +778,15 @@ void CodeGen::inst_Mov(var_types dstType,
         }
     }
 #endif
+
+#ifdef TARGET_POWERPC64
+    if (genIsValidFloatReg(dstReg) != genIsValidFloatReg(srcReg))
+    {
+        genMovBetweenRegBanks(dstType, dstReg, srcReg);
+        return;
+    }
+#endif // TARGET_POWERPC64
+
     instruction ins = ins_Copy(srcReg, dstType);
 
     if (size == EA_UNKNOWN)

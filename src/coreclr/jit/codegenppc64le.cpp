@@ -1104,6 +1104,57 @@ void CodeGen::genCkfinite(GenTree* treeNode)
 }
 
 //------------------------------------------------------------------------
+// genMovBetweenRegBanks: Move a value between a GPR and an FPR on PPC64LE.
+//
+// PowerPC64 has no baseline GPR<->FPR move instruction, so the bits are
+// bounced through the 8-byte scratch slot at the top of the local frame
+// (the same slot used by genCodeForBitCast). A 4-byte value lives in an FPR
+// as a single, so the single-precision load/store forms are used for it.
+//
+// Arguments:
+//    type   - the type of the value being moved
+//    dstReg - destination register
+//    srcReg - source register; must be in a different bank than dstReg
+//
+void CodeGen::genMovBetweenRegBanks(var_types type, regNumber dstReg, regNumber srcReg)
+{
+    assert(genIsValidFloatReg(dstReg) != genIsValidFloatReg(srcReg));
+
+    emitter*   emit      = GetEmitter();
+    const int  tmpOffset = genTotalFrameSize() - 16;
+    const bool is4Byte   = genTypeSize(type) == 4;
+
+    if (genIsValidFloatReg(srcReg))
+    {
+        // FPR -> GPR
+        if (is4Byte)
+        {
+            emit->emitIns_R_R_I(INS_stfs, EA_4BYTE, srcReg, REG_SPBASE, tmpOffset);
+            emit->emitIns_R_R_I(INS_lwz, EA_4BYTE, dstReg, REG_SPBASE, tmpOffset);
+        }
+        else
+        {
+            emit->emitIns_R_R_I(INS_stfd, EA_8BYTE, srcReg, REG_SPBASE, tmpOffset);
+            emit->emitIns_R_R_I(INS_ld, EA_8BYTE, dstReg, REG_SPBASE, tmpOffset);
+        }
+    }
+    else
+    {
+        // GPR -> FPR
+        if (is4Byte)
+        {
+            emit->emitIns_R_R_I(INS_stw, EA_4BYTE, srcReg, REG_SPBASE, tmpOffset);
+            emit->emitIns_R_R_I(INS_lfs, EA_4BYTE, dstReg, REG_SPBASE, tmpOffset);
+        }
+        else
+        {
+            emit->emitIns_R_R_I(INS_std, EA_8BYTE, srcReg, REG_SPBASE, tmpOffset);
+            emit->emitIns_R_R_I(INS_lfd, EA_8BYTE, dstReg, REG_SPBASE, tmpOffset);
+        }
+    }
+}
+
+//------------------------------------------------------------------------
 // genCodeForBitCast: Generate code for a GT_BITCAST node on PPC64LE.
 //
 // A BITCAST reinterprets the raw bit-pattern of the source value in a
