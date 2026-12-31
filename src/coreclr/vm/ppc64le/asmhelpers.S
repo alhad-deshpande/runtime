@@ -4,42 +4,121 @@
 #include "unixasmmacros.inc"
 #include "asmconstants.h"
 
-# EXTERN_C void ProfileEnterNaked(FunctionIDOrClientID functionIDOrClientID, size_t profiledRsp);
-# <NOTE>
-#
-# </NOTE>
-NESTED_ENTRY ProfileEnterNaked, _TEXT, NoHandler
-# NOT YET IMPLEMENTED
-    bl abort
-    nop
-NESTED_END ProfileEnterNaked, _TEXT
+#ifdef PROFILING_SUPPORTED
 
-# EXTERN_C void ProfileLeaveNaked(FunctionIDOrClientID functionIDOrClientID, size_t profiledRsp);
-# <NOTE>
-#
-# </NOTE>
-NESTED_ENTRY ProfileLeaveNaked, _TEXT, NoHandler
-# NOT YET IMPLEMENTED
-    bl abort
-    nop
-NESTED_END ProfileLeaveNaked, _TEXT
-
-# EXTERN_C void ProfileTailcallNaked(FunctionIDOrClientID functionIDOrClientID, size_t profiledRsp);
-# <NOTE>
-#
-# </NOTE>
-NESTED_ENTRY ProfileTailcallNaked, _TEXT, NoHandler
-# NOT YET IMPLEMENTED
-    bl abort
-    nop
-NESTED_END ProfileTailcallNaked, _TEXT
-
-
+// ------------------------------------------------------------------
 LEAF_ENTRY JIT_ProfilerEnterLeaveTailcallStub, _TEXT
-    # NOT YET IMPLEMENTED
-    bl abort
-    nop
+    blr
 LEAF_END JIT_ProfilerEnterLeaveTailcallStub, _TEXT
+
+// ------------------------------------------------------------------
+// The PROFILE_PLATFORM_SPECIFIC_DATA lives in the frame of the helper above the 32-byte linkage area and the
+// 64-byte parameter save area (the callee is allowed to spill its register arguments into the latter).
+#define PROFILE_DATA_OFFSET 96
+#define PROFILE_FRAME_SIZE  432
+
+.ifne (PROFILE_DATA_OFFSET + SIZEOF__PROFILE_PLATFORM_SPECIFIC_DATA - PROFILE_FRAME_SIZE)
+.error "PROFILE_FRAME_SIZE does not match SIZEOF__PROFILE_PLATFORM_SPECIFIC_DATA"
+.endif
+
+.macro GenerateProfileHelper helper, flags
+NESTED_ENTRY \helper\()Naked, _TEXT, NoHandler
+    // On entry (set up by the JIT, see REG_PROFILER_*_ARG_* in targetppc64le.h):
+    //   r11 = functionIDOrClientID
+    //   r0  = profiledSp
+    //   r12 = address of this helper (global entry point)
+    //
+    // On exit:
+    //   Values of r3-r10, f1-f13 and r31 are preserved.
+    //   Values of other volatile registers are not preserved.
+
+    std   %r2, 24(%r1)
+    addis %r2, %r12, (.TOC.-\helper\()Naked)@ha
+    addi  %r2, %r2, (.TOC.-\helper\()Naked)@l
+    mflr  %r12
+    std   %r12, 16(%r1)
+    stdu  %r1, -PROFILE_FRAME_SIZE(%r1)
+    .cfi_def_cfa_offset PROFILE_FRAME_SIZE
+    .cfi_offset 65, 16
+
+    std   %r31, PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__Fp(%r1)        // Fp
+    std   %r12, PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__Pc(%r1)        // Pc (r12 still holds LR)
+    std   %r0,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__profiledSp(%r1)
+    addi  %r12, %r1, PROFILE_FRAME_SIZE                                            // probeSp - value of SP on entry to the helper
+    std   %r12, PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__probeSp(%r1)
+
+    std   %r3,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__argumentRegisters+0(%r1)
+    std   %r4,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__argumentRegisters+8(%r1)
+    std   %r5,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__argumentRegisters+16(%r1)
+    std   %r6,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__argumentRegisters+24(%r1)
+    std   %r7,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__argumentRegisters+32(%r1)
+    std   %r8,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__argumentRegisters+40(%r1)
+    std   %r9,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__argumentRegisters+48(%r1)
+    std   %r10, PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__argumentRegisters+56(%r1)
+
+    stfd  %f1,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+0(%r1)
+    stfd  %f2,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+8(%r1)
+    stfd  %f3,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+16(%r1)
+    stfd  %f4,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+24(%r1)
+    stfd  %f5,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+32(%r1)
+    stfd  %f6,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+40(%r1)
+    stfd  %f7,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+48(%r1)
+    stfd  %f8,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+56(%r1)
+    stfd  %f9,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+64(%r1)
+    stfd  %f10, PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+72(%r1)
+    stfd  %f11, PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+80(%r1)
+    stfd  %f12, PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+88(%r1)
+    stfd  %f13, PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+96(%r1)
+
+    li    %r12, 0
+    std   %r12, PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__functionId(%r1) // Clear functionId.
+    std   %r12, PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__hiddenArg(%r1)  // Clear hiddenArg.
+    stw   %r12, PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__unused(%r1)     // Clear unused field.
+    li    %r12, \flags
+    stw   %r12, PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__flags(%r1)
+
+    mr    %r3, %r11
+    addi  %r4, %r1, PROFILE_DATA_OFFSET
+    bl    C_FUNC(\helper)
+    nop
+
+    ld    %r3,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__argumentRegisters+0(%r1)
+    ld    %r4,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__argumentRegisters+8(%r1)
+    ld    %r5,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__argumentRegisters+16(%r1)
+    ld    %r6,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__argumentRegisters+24(%r1)
+    ld    %r7,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__argumentRegisters+32(%r1)
+    ld    %r8,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__argumentRegisters+40(%r1)
+    ld    %r9,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__argumentRegisters+48(%r1)
+    ld    %r10, PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__argumentRegisters+56(%r1)
+
+    lfd   %f1,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+0(%r1)
+    lfd   %f2,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+8(%r1)
+    lfd   %f3,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+16(%r1)
+    lfd   %f4,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+24(%r1)
+    lfd   %f5,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+32(%r1)
+    lfd   %f6,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+40(%r1)
+    lfd   %f7,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+48(%r1)
+    lfd   %f8,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+56(%r1)
+    lfd   %f9,  PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+64(%r1)
+    lfd   %f10, PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+72(%r1)
+    lfd   %f11, PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+80(%r1)
+    lfd   %f12, PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+88(%r1)
+    lfd   %f13, PROFILE_DATA_OFFSET+PROFILE_PLATFORM_SPECIFIC_DATA__floatArgumentRegisters+96(%r1)
+
+    ld    %r0, PROFILE_FRAME_SIZE+16(%r1)
+    mtlr  %r0
+    ld    %r2, PROFILE_FRAME_SIZE+24(%r1)  // Restore the TOC pointer of the caller.
+    addi  %r1, %r1, PROFILE_FRAME_SIZE
+    blr
+
+NESTED_END \helper\()Naked, _TEXT
+.endm
+
+GenerateProfileHelper ProfileEnter, PROFILE_ENTER
+GenerateProfileHelper ProfileLeave, PROFILE_LEAVE
+GenerateProfileHelper ProfileTailcall, PROFILE_TAILCALL
+
+#endif // PROFILING_SUPPORTED
 
 LEAF_ENTRY JIT_GetDynamicNonGCStaticBase_SingleAppDomain, _TEXT
     # NOT YET IMPLEMENTED
