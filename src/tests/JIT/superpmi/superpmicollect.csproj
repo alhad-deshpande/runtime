@@ -25,7 +25,7 @@
 
     <CLRTestTargetUnsupported Condition="'$(TargetOS)' == 'browser'">true</CLRTestTargetUnsupported>
     <NativeAotIncompatible>true</NativeAotIncompatible>
-    <!-- This test takes a long time to complete -->
+    <!-- The SuperPMI shims are NativeAOT libraries, which are not built (or supported) on ppc64le -->
     <CLRTestTargetUnsupported Condition="'$(TargetArchitecture)' == 'ppc64le'">true</CLRTestTargetUnsupported>
   </PropertyGroup>
   <PropertyGroup>
