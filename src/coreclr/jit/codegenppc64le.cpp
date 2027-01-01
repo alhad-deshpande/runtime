@@ -3391,12 +3391,10 @@ void CodeGen::genCodeForShift(GenTree* tree)
                 ins = is64Bit ? INS_srd : INS_srw;
                 break;
 
-            case GT_ROR:
-                // Rotate right (register): PPC64LE uses rldcl/rlwnm.
-                // LowerRotate has already converted GT_ROL → GT_ROR by negating
-                // the count, so the register value here is the right-rotate amount.
-                // rldcl rA, rS, rB, 0  rotates left by rB bits with no mask clear,
-                // which is equivalent to ROR when rB = 64 - n (already computed).
+            case GT_ROL:
+                // Rotate left (register): PPC64LE rldcl/rlwnm rotate left by rB.
+                // LowerRotate has already converted variable GT_ROR → GT_ROL by
+                // negating the count.
                 ins = is64Bit ? INS_rldcl : INS_rlwnm;
                 break;
 
