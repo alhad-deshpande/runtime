@@ -238,15 +238,18 @@
   #define REG_NEXT(reg)           ((regNumber)((unsigned)(reg) + 1))
   #define REG_PREV(reg)           ((regNumber)((unsigned)(reg) - 1))
 
-  // The following registers are used in emitting Enter/Leave/Tailcall profiler callbacks
-  #define REG_PROFILER_ENTER_ARG_FUNC_ID    REG_R3
-  #define RBM_PROFILER_ENTER_ARG_FUNC_ID    RBM_R3
-  #define REG_PROFILER_ENTER_ARG_CALLER_SP  REG_R31
-  #define RBM_PROFILER_ENTER_ARG_CALLER_SP  RBM_R31
-  #define REG_PROFILER_LEAVE_ARG_FUNC_ID    REG_R3
-  #define RBM_PROFILER_LEAVE_ARG_FUNC_ID    RBM_R3
-  #define REG_PROFILER_LEAVE_ARG_CALLER_SP  REG_R31
-  #define RBM_PROFILER_LEAVE_ARG_CALLER_SP  RBM_R31
+  // The following registers are used in emitting Enter/Leave/Tailcall profiler callbacks.
+  // They must not overlap the argument/return registers (R3-R10, F1-F13) nor the frame pointer (R31),
+  // because the helpers preserve those and report them to the profiler. R12 is used by genEmitHelperCall
+  // for the call target and R0 can't be used as a base register, so FUNC_ID is R11 and CALLER_SP is R0.
+  #define REG_PROFILER_ENTER_ARG_FUNC_ID    REG_R11
+  #define RBM_PROFILER_ENTER_ARG_FUNC_ID    RBM_R11
+  #define REG_PROFILER_ENTER_ARG_CALLER_SP  REG_R0
+  #define RBM_PROFILER_ENTER_ARG_CALLER_SP  RBM_R0
+  #define REG_PROFILER_LEAVE_ARG_FUNC_ID    REG_R11
+  #define RBM_PROFILER_LEAVE_ARG_FUNC_ID    RBM_R11
+  #define REG_PROFILER_LEAVE_ARG_CALLER_SP  REG_R0
+  #define RBM_PROFILER_LEAVE_ARG_CALLER_SP  RBM_R0
 
 
 
